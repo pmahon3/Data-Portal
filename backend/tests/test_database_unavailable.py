@@ -30,11 +30,6 @@ UNREACHABLE = {
     "no host in the address": "postgresql+asyncpg://user:pass@/inn_db",
 }
 
-DB_OUTAGE_REPORTED_AS_500 = pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="an unreachable database is reported as an internal error"
-)
-
-
 def create_instance(database_url: str) -> int:
     """Create an S3 storage instance with the database at ``database_url``; return the HTTP status."""
     config = S3InstanceCreate(
@@ -56,7 +51,6 @@ def create_instance(database_url: str) -> int:
     return asyncio.run(run())
 
 
-@DB_OUTAGE_REPORTED_AS_500
 @pytest.mark.parametrize("database_url", UNREACHABLE.values(), ids=UNREACHABLE.keys())
 def test_an_unreachable_database_is_reported_as_unavailable(database_url):
     assert create_instance(database_url) == 503
