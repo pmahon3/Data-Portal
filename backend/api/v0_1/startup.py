@@ -11,9 +11,10 @@ logger = logging.getLogger(__name__)
 
 SCHEMA_SQL = Path(__file__).resolve().parents[2] / "core/db/postgres/scripts/schema.sql"
 
-# The advisory lock that lets one backend process at a time create the schema. Any fixed number
-# works, as long as every process uses the same one; nothing else here uses advisory locks.
-SCHEMA_LOCK_ID = 1
+# The advisory lock that lets one backend process at a time create the schema. Every process must
+# use the same number. It's random, not 1, so that another program taking advisory locks on the
+# same database is unlikely to pick it.
+SCHEMA_LOCK_ID = 3204891159221342946
 
 
 # Create the PostgreSQL extensions, tables and indexes if they don't exist, so the backend
