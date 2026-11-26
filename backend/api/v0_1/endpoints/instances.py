@@ -242,10 +242,9 @@ async def create_instance(
     except RuntimeError as e:
         logger.error(f"Storage service unreachable when saving instance '{name_value}': {str(e)}")
         raise HTTPException(status_code=502, detail=str(e))
-    except OSError as e:
-        # asyncpg raises the connection error itself, not a SQLAlchemy error, when PostgreSQL can't be reached
-        logger.error(f"Database unreachable when saving instance '{name_value}': {e}")
-        raise HTTPException(status_code=503, detail="The database is unavailable. Try again later.")
+    except DatabaseError as e:
+        logger.error(f"Error when performaning database creation or operation '{name_value}': {e}")
+        raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
         logger.error(f"Failed to save configuration for instance '{name_value}': {str(e)}")
         raise HTTPException(

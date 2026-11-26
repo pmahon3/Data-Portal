@@ -29,6 +29,9 @@ class InstanceNameConflictError(ValueError):
 class InstanceConnectionConflictError(ValueError):
     """Raised when an instance connection configuration is already in use."""
 
+class DatabaseError(OSError):
+    """Raised when any database instance operation fails."""
+
 
 class InstanceManager(AbstractInstanceManager):
 
@@ -68,7 +71,7 @@ class InstanceManager(AbstractInstanceManager):
 
         # Go through all fields and encrypt if it is secret
         for field, value in agent_config.items():
-            if field not in secret_fields or value is None:
+            if field not in secret_fields or value is None:x
                 continue
 
             agent_config[field] = encrypt_secret(value, self._encryption_key)
@@ -194,7 +197,13 @@ class InstanceManager(AbstractInstanceManager):
         self, config: InstanceConfig, session: AsyncSession
     ) -> UUID:
         """Fetch known buckets, then create the instance with validation."""
-        existing_buckets = await self.get_existing_bucket_names(session)
+        try: 
+            existing_buckets = await self.get_existing_bucket_names(session)
+        except OSError as e:
+            message = "Error getting bucket names from database while saving instance."
+            raise DatabaseError(message) from e
+
+
         return self._save_instance(config, existing_buckets=existing_buckets)
 
     def _save_instance(
