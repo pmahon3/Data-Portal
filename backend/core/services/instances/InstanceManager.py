@@ -5,7 +5,6 @@ from uuid import UUID
 from asyncpg.exceptions import CannotConnectNowError, TooManyConnectionsError
 from pymongo.errors import DuplicateKeyError
 from pymongo.collection import Collection
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .abstract_instance_manager import AbstractInstanceManager, InstanceConfig
@@ -113,21 +112,6 @@ class InstanceManager(AbstractInstanceManager):
         result = await session.execute(select(Folder.bucket).distinct())
         return set(result.scalars())
 
-    @staticmethod
-    def _is_database_unavailable(error: Exception) -> bool:
-        """
-        Check whether a database error means PostgreSQL is unreachable or not accepting connections.
-
-        :param error: Error raised by a database query.
-        :return: True if the database is unavailable, False otherwise.
-        """
-        # Connection refused, no host or timed out, or the server is starting up, shutting down or full
-        if isinstance(error, (OSError, CannotConnectNowError, TooManyConnectionsError)):
-            return True
-
-        # Connection was lost during the query
-        return isinstance(error, DBAPIError) and error.connection_invalidated
-
     def _validate_unique_bucket_names(
         self,
         new_agent: AbstractStorageAgent,
@@ -221,10 +205,10 @@ class InstanceManager(AbstractInstanceManager):
         """Fetch known buckets, then create the instance with validation."""
         try:
             existing_buckets = await self.get_existing_bucket_names(session)
+        except (OSError, CannotConnectNowError, TooManyConnectionsError) as e:
+            # Connection refused, no host or timed out, or the server is starting up, shutting down or full
+            raise DatabaseUnavailableError("The database is unavailable. Try again later.") from e
         except Exception as e:
-            if self._is_database_unavailable(e):
-                raise DatabaseUnavailableError("The database is unavailable. Try again later.") from e
-
             # Other errors (e.g. wrong credentials, missing table) keep the driver's message from the user
             raise DatabaseError("Error getting bucket names from database while saving instance.") from e
 
