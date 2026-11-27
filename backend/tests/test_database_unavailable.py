@@ -88,7 +88,6 @@ def test_another_database_error_is_still_an_internal_error(monkeypatch, error, _
     assert status == 500
 
 
-@pytest.mark.xfail(strict=True, reason="the driver's message is sent to the client in the error's detail")
 @pytest.mark.parametrize("error, driver_message", DRIVER_ERRORS.values(), ids=DRIVER_ERRORS.keys())
 def test_the_drivers_message_is_not_sent_to_the_client(monkeypatch, error, driver_message):
     fail_the_query(monkeypatch, error)

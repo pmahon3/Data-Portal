@@ -208,6 +208,10 @@ class InstanceManager(AbstractInstanceManager):
             # asyncpg raises the connection error itself (refused, no host, a timeout) when
             # PostgreSQL can't be reached, not a SQLAlchemy error
             raise DatabaseUnavailableError("The database is unavailable. Try again later.") from e
+        except Exception as e:
+            # Anything else from the query (wrong credentials, a missing table) carries the
+            # driver's message, which is for the log, not the user
+            raise DatabaseError("Error getting bucket names from database while saving instance.") from e
 
         return self._save_instance(config, existing_buckets=existing_buckets)
 
