@@ -1,5 +1,7 @@
 from .InstanceManager import (
     BucketNameConflictError,
+    DatabaseError,
+    DatabaseUnavailableError,
     InstanceConnectionConflictError,
     InstanceManager,
     InstanceNameConflictError,

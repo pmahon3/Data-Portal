@@ -29,8 +29,13 @@ class InstanceNameConflictError(ValueError):
 class InstanceConnectionConflictError(ValueError):
     """Raised when an instance connection configuration is already in use."""
 
-class DatabaseError(OSError):
-    """Raised when any database instance operation fails."""
+
+class DatabaseError(Exception):
+    """Raised when a database operation for an instance fails. The driver's error is its cause."""
+
+
+class DatabaseUnavailableError(DatabaseError):
+    """Raised when the database can't be reached."""
 
 
 class InstanceManager(AbstractInstanceManager):
@@ -71,7 +76,7 @@ class InstanceManager(AbstractInstanceManager):
 
         # Go through all fields and encrypt if it is secret
         for field, value in agent_config.items():
-            if field not in secret_fields or value is None:x
+            if field not in secret_fields or value is None:
                 continue
 
             agent_config[field] = encrypt_secret(value, self._encryption_key)
@@ -197,12 +202,12 @@ class InstanceManager(AbstractInstanceManager):
         self, config: InstanceConfig, session: AsyncSession
     ) -> UUID:
         """Fetch known buckets, then create the instance with validation."""
-        try: 
+        try:
             existing_buckets = await self.get_existing_bucket_names(session)
         except OSError as e:
-            message = "Error getting bucket names from database while saving instance."
-            raise DatabaseError(message) from e
-
+            # asyncpg raises the connection error itself (refused, no host, a timeout) when
+            # PostgreSQL can't be reached, not a SQLAlchemy error
+            raise DatabaseUnavailableError("The database is unavailable. Try again later.") from e
 
         return self._save_instance(config, existing_buckets=existing_buckets)
 
