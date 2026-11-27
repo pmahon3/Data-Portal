@@ -33,24 +33,11 @@ class InstanceConnectionConflictError(ValueError):
 
 
 class DatabaseError(Exception):
-    """Raised when a database operation for an instance fails. The driver's error is its cause."""
+    """Raised when any database instance operation fails."""
 
 
 class DatabaseUnavailableError(DatabaseError):
-    """Raised when the database can't be reached, or isn't taking requests for now."""
-
-
-def database_unavailable(error: Exception) -> bool:
-    """Whether an error from a database query means PostgreSQL is out of reach for now, rather than
-    the query or the configuration being wrong.
-
-    asyncpg raises the connection error itself (refused, no host, a timeout: an OSError) when the
-    connection can't be made, and its own errors when PostgreSQL is starting up, shutting down or
-    full; SQLAlchemy marks an error that lost the connection during the query as invalidating it.
-    """
-    if isinstance(error, (OSError, CannotConnectNowError, TooManyConnectionsError)):
-        return True
-    return isinstance(error, DBAPIError) and error.connection_invalidated
+    """Raised when the database is unreachable or not accepting connections."""
 
 
 class InstanceManager(AbstractInstanceManager):
@@ -125,6 +112,21 @@ class InstanceManager(AbstractInstanceManager):
 
         result = await session.execute(select(Folder.bucket).distinct())
         return set(result.scalars())
+
+    @staticmethod
+    def _is_database_unavailable(error: Exception) -> bool:
+        """
+        Check whether a database error means PostgreSQL is unreachable or not accepting connections.
+
+        :param error: Error raised by a database query.
+        :return: True if the database is unavailable, False otherwise.
+        """
+        # Connection refused, no host or timed out, or the server is starting up, shutting down or full
+        if isinstance(error, (OSError, CannotConnectNowError, TooManyConnectionsError)):
+            return True
+
+        # Connection was lost during the query
+        return isinstance(error, DBAPIError) and error.connection_invalidated
 
     def _validate_unique_bucket_names(
         self,
@@ -220,10 +222,10 @@ class InstanceManager(AbstractInstanceManager):
         try:
             existing_buckets = await self.get_existing_bucket_names(session)
         except Exception as e:
-            if database_unavailable(e):
+            if self._is_database_unavailable(e):
                 raise DatabaseUnavailableError("The database is unavailable. Try again later.") from e
-            # Anything else from the query (wrong credentials, a missing table) carries the
-            # driver's message, which is for the log, not the user
+
+            # Other errors (e.g. wrong credentials, missing table) keep the driver's message from the user
             raise DatabaseError("Error getting bucket names from database while saving instance.") from e
 
         return self._save_instance(config, existing_buckets=existing_buckets)
