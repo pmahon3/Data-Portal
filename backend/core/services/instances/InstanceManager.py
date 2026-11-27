@@ -2,8 +2,10 @@ import logging
 from typing import Any
 from uuid import UUID
 
+from asyncpg.exceptions import CannotConnectNowError, TooManyConnectionsError
 from pymongo.errors import DuplicateKeyError
 from pymongo.collection import Collection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .abstract_instance_manager import AbstractInstanceManager, InstanceConfig
@@ -35,7 +37,20 @@ class DatabaseError(Exception):
 
 
 class DatabaseUnavailableError(DatabaseError):
-    """Raised when the database can't be reached."""
+    """Raised when the database can't be reached, or isn't taking requests for now."""
+
+
+def database_unavailable(error: Exception) -> bool:
+    """Whether an error from a database query means PostgreSQL is out of reach for now, rather than
+    the query or the configuration being wrong.
+
+    asyncpg raises the connection error itself (refused, no host, a timeout: an OSError) when the
+    connection can't be made, and its own errors when PostgreSQL is starting up, shutting down or
+    full; SQLAlchemy marks an error that lost the connection during the query as invalidating it.
+    """
+    if isinstance(error, (OSError, CannotConnectNowError, TooManyConnectionsError)):
+        return True
+    return isinstance(error, DBAPIError) and error.connection_invalidated
 
 
 class InstanceManager(AbstractInstanceManager):
@@ -204,11 +219,9 @@ class InstanceManager(AbstractInstanceManager):
         """Fetch known buckets, then create the instance with validation."""
         try:
             existing_buckets = await self.get_existing_bucket_names(session)
-        except OSError as e:
-            # asyncpg raises the connection error itself (refused, no host, a timeout) when
-            # PostgreSQL can't be reached, not a SQLAlchemy error
-            raise DatabaseUnavailableError("The database is unavailable. Try again later.") from e
         except Exception as e:
+            if database_unavailable(e):
+                raise DatabaseUnavailableError("The database is unavailable. Try again later.") from e
             # Anything else from the query (wrong credentials, a missing table) carries the
             # driver's message, which is for the log, not the user
             raise DatabaseError("Error getting bucket names from database while saving instance.") from e
