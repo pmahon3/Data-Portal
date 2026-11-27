@@ -245,10 +245,10 @@ async def create_instance(
         logger.error(f"Storage service unreachable when saving instance '{name_value}': {str(e)}")
         raise HTTPException(status_code=502, detail=str(e))
     except DatabaseUnavailableError as e:
-        logger.error(f"Database unreachable when saving instance '{name_value}': {str(e.__cause__)}")
+        logger.error(f"Database unreachable when saving instance '{name_value}': {str(e)}\n  Cause: {e.cause}")
         raise HTTPException(status_code=503, detail=str(e))
     except DatabaseError as e:
-        logger.error(f"Database error when saving instance '{name_value}': {str(e.__cause__)}")
+        logger.error(f"Database error when saving instance '{name_value}': {str(e)}\n  Cause: {e.cause}")
         raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
         logger.error(f"Failed to save configuration for instance '{name_value}': {str(e)}")
