@@ -35,22 +35,6 @@ class InstanceConnectionConflictError(ValueError):
 class DatabaseError(Exception):
     """Raised when any database instance operation fails."""
 
-    @property
-    def cause(self) -> str:
-        """
-        Describe the driver's error this was raised from, for the log.
-
-        :return: The error's type and message, e.g. "ConnectionRefusedError: [Errno 111] ...".
-        """
-        if self.__cause__ is None:
-            return "unknown"
-
-        # Some errors have no message (e.g. a connection timeout), so the type alone is shown
-        name = type(self.__cause__).__name__
-        # SQLAlchemy adds the SQL and a link on further lines; indent them under the cause
-        message = str(self.__cause__).replace("\n", "\n    ")
-        return f"{name}: {message}" if message else name
-
 
 class DatabaseUnavailableError(DatabaseError):
     """Raised when the database is unreachable or not accepting connections."""
