@@ -13,7 +13,7 @@ Open and proposed entries name the question that settles them in [*INN use cases
 (27 October 2026).
 
 **Status:** *settled* (agreed; tests required), *proposed* (awaiting a functional decision),
-*open* (needed by the strategy, not yet designed; no tests yet).
+*open* (needed by the strategy, not yet agreed).
 
 | ID | Requirement | Serves (strategy) | Status |
 |----|----------------------------------------------|-------------------------|--------|
@@ -32,6 +32,6 @@ Open and proposed entries name the question that settles them in [*INN use cases
 
 [AC-4](#ac-4) and [AC-5](#ac-5) were decided on 31 October 2026 by Patrick, from concrete cases in INN's studies (a study folder gaining sessions, a participant folder under a DAA, picked files, renames, replaced files, a filtered selection). [AC-4](#ac-4)'s filter rule was decided the same day ([C3](../questions/use-cases.md#c3)): a selection holds what the filter
 shows, so a download or delete never acts on files the filter hid. [AC-6](#ac-6) to [AC-10](#ac-10) were decided
-on 1 November 2026 by Patrick ([C2](../questions/use-cases.md#c2), [C4](../questions/use-cases.md#c4), [C5](../questions/use-cases.md#c5), [C6](../questions/use-cases.md#c6), [D7](../questions/use-cases.md#d7), [D8](../questions/use-cases.md#d8)). They stay open until each is designed and has tests; [AC-6](#ac-6), [AC-8](#ac-8) and [AC-10](#ac-10) are built. [AC-11](#ac-11) was added on 2 November 2026, when conditioned permissions were measured
+on 1 November 2026 by Patrick ([C2](../questions/use-cases.md#c2), [C4](../questions/use-cases.md#c4), [C5](../questions/use-cases.md#c5), [C6](../questions/use-cases.md#c6), [D7](../questions/use-cases.md#d7), [D8](../questions/use-cases.md#d8)). [AC-6](#ac-6), [AC-8](#ac-8) and [AC-10](#ac-10) are built. [AC-11](#ac-11) was added on 2 November 2026, when conditioned permissions were measured
 at about 30 s for a 100,000-file folder; its targets are the ones proposed in the authorization plan, awaiting RDT.
-On 24 November 2026 Kelly confirmed [AC-7](#ac-7), separating withdrawal from the study from withdrawal from data sharing, and [AC-9](#ac-9)'s rule for personal information in file names ([D7](../questions/use-cases.md#d7), [D8](../questions/use-cases.md#d8)); both stay open until each is designed and has tests. She ranked [AC-11](#ac-11) low priority.
+On 24 November 2026 Kelly confirmed [AC-7](#ac-7), separating withdrawal from the study from withdrawal from data sharing, and [AC-9](#ac-9)'s rule for personal information in file names ([D7](../questions/use-cases.md#d7), [D8](../questions/use-cases.md#d8)); both stay open until she has reviewed the rest of each: for [AC-7](#ac-7), whether data derived from theirs and log entries that identify them are also removed, and whether destroyed means deleted; for [AC-9](#ac-9), that every access is logged and any change to the records can be detected. She ranked [AC-11](#ac-11) low priority.
