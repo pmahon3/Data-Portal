@@ -11,7 +11,7 @@ include:
 default:
   tags:
     - inn-runner-docker   # <-- tag of your Docker-capable runner
-    - rcg
+    # - rcg
 
 # Tell Auto DevOps to build from backend/
 variables:
