@@ -8,9 +8,10 @@ include:
     file: '/autodevops.yml'
   
 # # Route jobs to the runner that mounts /var/run/docker.sock
-# default:
-#   tags:
-#     - inn-runner-docker   # <-- tag of your Docker-capable runner
+default:
+  tags:
+    - inn-runner-docker   # <-- tag of your Docker-capable runner
+    - rcg
 
 # Tell Auto DevOps to build from backend/
 variables:
