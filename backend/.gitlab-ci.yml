@@ -67,7 +67,8 @@ variables:
   NOMAD_DEPLOY_ENABLED: "${NOMAD_DEPLOY_ENABLED}"
   HEALTH_BASE: "/api/health"
   READY_BASE: "/api/ready"
-
+  HTTP_PORT: 8000
+  
   # NOMAD_EXTERNAL_ACCESS not set - uses defaults:
   #   - Review Apps: external access enabled (for testing)
   #   - Production/Staging/Development: internal only (service discovery)
