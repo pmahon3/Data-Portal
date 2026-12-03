@@ -16,20 +16,25 @@ Its literal-path half is superseded by [DS-path-patterns](#ds-path-patterns) (20
 ### <a id="ds-path-patterns"></a>DS-path-patterns. Policy paths with keyMatch and glob
 
 Decided by Patrick, Ishan and Alireza (INN-297, 2026-11-26). Policy paths are matched with Casbin's
-`keyMatch` for a file or a folder and everything in it (`bucket/folder/*`), and `globMatch` for
-patterns such as a file ending (`folder/*.nii`, or `folder/**/*.nii` at any depth) or the same
-subfolder in every participant (`study/sub-*/anat/*`). Users never escape anything: names containing
-pattern characters (`[`, `?`, `*`) are escaped when a policy is saved, so any file can be granted on
-its own ([AC-5](../requirements/access-control.md#ac-5)). Which glob forms are accepted when a policy
-is saved, and which matcher reads a given path, are settled in the implementation probe. Because a
+`keyMatch` for a file or a folder and everything in it (`bucket/folder/*`), and glob patterns for
+the rest: a file ending (`folder/*.nii`, or `folder/**/*.nii` at any depth) or the same subfolder in
+every participant (`study/sub-*/anat/*`). Casbin's enforcer stays (Patrick, 2026-12-03, over a
+decision layer of our own). Patterns are matched by a small function of ours registered with the
+enforcer, not Casbin's `globMatch`, which in 1.43.0 reads `**` as `*` and `?` and brackets as
+patterns. Only `*` and `**` are pattern characters, so a name with `?` or brackets means itself and
+users never escape anything ([AC-5](../requirements/access-control.md#ac-5)); a file whose name
+contains `*` is granted through its folder. The bucket is always named in full. Because a
 pattern can cover only some of a folder's files, folder operations and folder listings check each
 file ([AC-2](../requirements/access-control.md#ac-2), [AC-1](../requirements/access-control.md#ac-1)).
-Rests on AC-5's revised wording, which awaits Kelly's review; if paths stay literal, the keyMatch-only
-matcher of `fix/INN-297-literal-paths` stands. Not built yet; it replaces that branch's matcher.
+Rests on AC-5's revised wording, which awaits Kelly's review; if paths stay literal, the save check
+refuses patterns again and the rest stands. Built on `fix/INN-297-literal-paths` ("fix(authz):
+patterns in policy paths, matched part by part").
 
-Scale: a glob check measured about 19 ms per check at 2,000 permissions (emulated, INN-297), against
-[AC-11](../requirements/access-control.md#ac-11)'s 1 ms target; with per-file checks, a listing's cost
-grows with its entries times that. A timing test at AC-11's sizes comes with the probe.
+Scale: Casbin's enforcer tries each of a user's policies in turn, so a check grows with how many they
+hold; about 19 ms per check at 2,000 permissions was measured for glob (emulated, INN-297), against
+[AC-11](../requirements/access-control.md#ac-11)'s 1 ms target, and with per-file checks a listing's
+cost grows with its entries times that. A pattern with several `**` parts costs more on deep paths.
+No timing test at AC-11's sizes yet; AC-11 is low priority.
 
 ### <a id="ds-listing-action"></a>DS-listing-action. The listing API takes an action
 
