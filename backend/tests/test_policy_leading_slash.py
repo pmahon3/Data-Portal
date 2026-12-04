@@ -12,10 +12,8 @@ needed. Known-failing until the bug is fixed.
 
 import asyncio
 import os
-from pathlib import Path
 from uuid import uuid4
 
-import casbin
 import pytest
 from fastapi import HTTPException
 
@@ -23,8 +21,8 @@ os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:
 
 from api.v0_1.common.models import AddPolicyRequest  # noqa: E402
 from api.v0_1.endpoints import policies as endpoint  # noqa: E402
+from policy_check import new_manager  # noqa: E402
 
-MODEL = Path(__file__).resolve().parents[1] / "core" / "services" / "policies" / "casbin" / "model.conf"
 ADMIN = {"realm_access": {"roles": ["admin"]}}
 USER, INSTANCE = uuid4(), uuid4()
 
@@ -71,7 +69,7 @@ def save(resource: str, monkeypatch) -> str | None:
 
 
 def allows(resource: str, path: str) -> bool:
-    enforcer = casbin.Enforcer(str(MODEL))
+    enforcer = new_manager().enforcer
     enforcer.add_policy(str(USER), str(INSTANCE), resource, "read")
     return enforcer.enforce(str(USER), str(INSTANCE), path, "read")
 

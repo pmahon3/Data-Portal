@@ -4,16 +4,19 @@ Saving and deciding policies the way the backend does, with policies held in mem
 
 A policy is saved through the create-policy endpoint with stand-in managers, so it goes through
 whatever checks a new policy gets. Requests are then decided by the policy manager's own checks:
-validate_policy (storage routes) and get_allowed_actions (the file tree), on an enforcer built from
-model.conf. No database, Keycloak or storage needed.
+validate_policy (storage routes) and get_allowed_actions (the file tree). The policy manager is built
+by its own constructor from model.conf, with a stand-in for the MongoDB policy store. No database,
+Keycloak or storage needed.
 """
 
 import asyncio
 import os
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
-import casbin
+from casbin import persist
 from fastapi import HTTPException
 
 # Read when the endpoints are imported, never used
@@ -73,11 +76,44 @@ def create(resource: str, action: str = "read") -> Policy | str:
     return policy
 
 
+class _NoStore(persist.Adapter):
+    """Stands in for Casbin's MongoDB adapter: nothing stored to load, nothing saved."""
+
+    def __init__(self, **_):
+        pass
+
+    def load_policy(self, model):
+        pass
+
+    def add_policy(self, sec, ptype, rule):
+        return True
+
+
+def new_manager() -> CasbinPolicyManager:
+    """The policy manager as the application builds it, with policies held in memory."""
+    manager_module = sys.modules[CasbinPolicyManager.__module__]
+    names = {"get_mongo_database": lambda: SimpleNamespace(client=None, name="test"), "Adapter": _NoStore}
+    before = {name: getattr(manager_module, name) for name in names}
+    model_before = os.environ.get("ENFORCER_MODEL")
+    for name, stand_in in names.items():
+        setattr(manager_module, name, stand_in)
+    os.environ["ENFORCER_MODEL"] = str(MODEL)
+    try:
+        policy_manager = CasbinPolicyManager()
+    finally:
+        for name, original in before.items():
+            setattr(manager_module, name, original)
+        if model_before is None:
+            del os.environ["ENFORCER_MODEL"]
+        else:
+            os.environ["ENFORCER_MODEL"] = model_before
+    policy_manager._actions = ACTIONS
+    return policy_manager
+
+
 def manager(resources: list[str], action: str = "read") -> CasbinPolicyManager:
     """The policy manager with these policies saved for USER; any the endpoint refuses aren't stored."""
-    policy_manager = CasbinPolicyManager.__new__(CasbinPolicyManager)
-    policy_manager.enforcer = casbin.Enforcer(str(MODEL))
-    policy_manager._actions = ACTIONS
+    policy_manager = new_manager()
     for resource in resources:
         saved = create(resource, action)
         if isinstance(saved, Policy):
