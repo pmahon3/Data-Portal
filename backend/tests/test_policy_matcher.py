@@ -109,10 +109,9 @@ FOLDERS_TO_PATTERNS = [
 TREE_FOLDERS = ["sub-01", "anat", "f", "x", ".h"]
 TREE_FILES = ["x.nii", "a.txt", ".x.nii", "s.csv", "sub-01"]
 LEADS_TO = [
-    "b/f/.h/*.nii", "b/f/*", "b/f/x/a.txt", "*",
-    "b/*/x.nii", "b/sub*", "b/sub-*/anat/*", "b/f/*.nii",
-    "b/*.csv", "b/f/**/*.nii", "b/**/x/*.nii",
-    "b/sub-[0-9][0-9]/*/a.txt", "b/?/*.txt",
+    "b/*/x.nii", "b/sub*", "b/f/*", "b/f/x/a.txt",
+    "b/sub-*/anat/*", "b/f/*.nii", "b/*.csv", "b/f/**/*.nii", "b/**/x/*.nii",
+    "b/sub-[0-9][0-9]/*/a.txt", "b/?/*.txt", "b/f/.h/*.nii", "*",
 ]
 
 DOTS_AND_TILDES = [
