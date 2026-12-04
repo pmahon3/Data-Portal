@@ -27,8 +27,9 @@ contains `*` is granted through its folder. The bucket is always named in full. 
 pattern can cover only some of a folder's files, folder operations and folder listings check each
 file ([AC-2](../requirements/access-control.md#ac-2), [AC-1](../requirements/access-control.md#ac-1)).
 Rests on AC-5's revised wording, which awaits Kelly's review; if paths stay literal, the save check
-refuses patterns again and the rest stands. Built on `fix/INN-297-literal-paths` ("fix(authz):
-patterns in policy paths, matched part by part").
+refuses patterns again and the rest stands. Built on `feat/policy-path-patterns` ("fix(authz):
+patterns in policy paths, matched part by part"), which goes onto GitLab `development` after
+`fix/INN-297-literal-paths`.
 
 Scale: Casbin's enforcer tries each of a user's policies in turn, so a check grows with how many they
 hold; about 19 ms per check at 2,000 permissions was measured for glob (emulated, INN-297), against
