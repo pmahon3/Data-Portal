@@ -3,10 +3,23 @@
 How each storage operation runs today, step by step, from the code on `development`. Every route sits
 under `/api`; the tree and storage routes under `/api/tree`.
 
+**How this page was checked (2026-12-04).** Each operation was run against the local stack on
+`development` (at the merge of `bug/INN-317-postgres-unavailable`), recording in order every SQL
+statement, MongoDB command, storage call, bundler call, Keycloak lookup and policy check; the diagrams
+match those recordings, at two tree sizes and with 41 and 2,041 policies. Keycloak was simulated and
+token decoding bypassed, so the sign-in steps and the manager branch of policy creation are read from
+the code. The bundler's threading was checked with a file server that delays each file and counts the
+requests open at once. Not run: storage events, the frontend's concurrency and polling, the
+bundler's retries and failures, and the instance sections at the end (marked "Not reviewed"). The
+local backend had OpenTelemetry pinned to 1.45.3 (newer releases break FastAPI 0.165.1), and its
+`casbin` folder holds files from both `casbin` 1.43.0 and `pycasbin` 2.8.0.
+
 ## Steps every request shares
 
-Every request below first decodes the user's token, looks up the user's id in Keycloak, and looks up
-the storage instance in MongoDB. The diagrams leave these out.
+Every tree and storage request below first decodes the user's token and looks up the user's id in
+Keycloak; the tree routes then look up the storage instance in MongoDB once, the storage routes twice.
+The bundle status and download routes make neither lookup; the policy routes are shown in full. The
+diagrams leave these steps out.
 
 Permissions are checked against an in-memory list of **every** policy in the system: the policy
 manager is created once per backend process, its Casbin enforcer loads all of MongoDB's
@@ -126,7 +139,9 @@ sequenceDiagram
 
     User->>Frontend: Download the ticked files and folders
     Frontend->>Backend: POST /tree/bundle/zip {file_ids, folder_ids, folder_name}
-    Backend->>DB: the ticked files (status complete)
+    opt files ticked
+        Backend->>DB: the ticked files (status complete)
+    end
     opt folders ticked
         Backend->>S3: list_buckets
         Backend->>DB: the ticked folders
@@ -170,6 +185,84 @@ sequenceDiagram
 
 The status and download calls check only that the caller is signed in: not who created the bundle,
 and not the policies again. The bundler checks no policies.
+
+### Inside the bundler
+
+Each bundler instance runs three kinds of thread for bundles: workers, each building one bundle;
+download threads, each fetching one file; and one heartbeat thread per running bundle. The numbers are
+the defaults in `application.properties`, which the Nomad job also uses (with 3 instances).
+
+```mermaid
+flowchart LR
+    Backend["Backend"] -- "POST /bundles<br/>file URLs and paths" --> Http["HTTP thread<br/>saves the job: pending"]
+    subgraph Instance["Each bundler instance"]
+        Http --> Queue["Job queue<br/>100 places; full gives 503"]
+        Scan["Claim scan, every 5 s<br/>up to 20 claimable jobs"] --> Queue
+        Queue --> Workers["Worker pool, 5 threads<br/>one bundle each, writes its ZIP"]
+        Workers -- "up to 4 files<br/>per bundle at once" --> Downloads["Download pool, 8 threads<br/>shared by all bundles"]
+        Downloads -- "one staged file<br/>per download" --> Disk["Bundler disk<br/>staging files and ZIPs"]
+        Disk -- "in the order<br/>downloads finish" --> Workers
+        Heartbeat["Heartbeat thread per bundle<br/>renews its claim"]
+    end
+    Downloads -- "GET presigned URL" --> Source[("Source storage")]
+    Workers -- "one PUT per ZIP" --> BundleStore[("Bundle storage")]
+    Workers -- "claim, complete, fail" --> Jobs[("Bundler PostgreSQL<br/>bundle_jobs")]
+    Scan -- "pending, or lock expired" --> Jobs
+    Heartbeat -- "extend the lock" --> Jobs
+```
+
+One bundle, from the worker's side:
+
+```mermaid
+sequenceDiagram
+    participant Queue as Job queue
+    participant Worker as Worker thread
+    participant Jobs as Bundler PostgreSQL
+    participant Heartbeat as Heartbeat thread
+    participant Download as Download threads<br/>(8, shared)
+    participant Source as Source storage
+    participant Disk as Bundler disk
+    participant BS as Bundle storage
+
+    Queue->>Worker: a bundle id
+    Worker->>Jobs: claim it, if pending or its lock has expired
+    alt another instance holds it
+        Note over Worker: skipped, and the queue place is spent
+    else claimed
+        Worker->>Heartbeat: start: extend the lock every third of its length, and at least every 5 min
+        Worker->>Disk: a staging folder and an empty ZIP
+        Worker->>Download: the first 4 files
+        loop until every file is in the ZIP
+            Download->>Source: GET the file (up to 3 tries, 500 ms apart, a 4xx other than 408 or 429 is final)
+            Download->>Disk: write it to its own staging file
+            Download-->>Worker: whichever file finishes first
+            Worker->>Download: the next file, if any
+            Worker->>Disk: copy the staged file into the ZIP (deflate), delete the staged file
+        end
+        Worker->>BS: PUT the ZIP (one request)
+        Worker->>Jobs: complete, with the object key, if this instance still holds the claim
+        Worker->>Heartbeat: stop
+    end
+    Note over Worker,Download: A file that fails all its tries fails the bundle: the other downloads are cancelled, the ZIP is deleted, the job is marked failed
+```
+
+What follows from this, run (R) or read from the code (C):
+
+- Each bundle has at most 4 files downloading; the next starts as soon as one finishes (R). The 8
+  download threads are shared: three bundles sent together had 8 files open between them, 4 each, and
+  24 one-second files took 3 s (R). With 5 bundles running, 20 downloads want 8 threads; the rest wait
+  in the download pool's queue, which has no limit (C).
+- Files go into the ZIP in the order their downloads finish, not the order the user chose (R). Only the
+  bundle's worker thread writes its ZIP, and it compresses each file as it copies it in (R).
+- Each file's bytes are written to disk twice (staged, then into the ZIP), and the ZIP is read again for
+  the upload (C). On Nomad the disk is an NFS volume shared by the instances.
+- After the upload the ZIP stays on the bundler's disk (R) until retention deletes it, the stored copy
+  and the job row, 168 hours after the bundle finished (C).
+- Every instance's claim scan queues up to 20 pending jobs every 5 s, including ones another instance has queued; the
+  claim decides which runs it, and the others' queue places are spent (C). A job whose instance stops is
+  picked up when its lock expires: 600 s by default, 7,200 s on Nomad (C).
+- The source URLs expire 2 hours after the backend issued them. A bundle that waits longer than that in
+  a queue gets 403s, which are final, and fails (C).
 
 ## Uploading one file
 
@@ -252,7 +345,8 @@ bytes are already in storage.
 ## Storage events
 
 Storage reports each object created or removed. A worker brings the database in line, so files placed
-on storage by other means also appear in the tree.
+on storage by other means also appear in the tree. Read from the code: no storage events arrived in the
+local run.
 
 ```mermaid
 sequenceDiagram
@@ -326,6 +420,8 @@ sequenceDiagram
     participant Keycloak
     participant Enforcer as Policy manager<br/>(in memory)
     participant Mongo as MongoDB<br/>casbin_rule
+    participant S3 as Storage
+    participant DB as PostgreSQL
 
     Note over Backend,Mongo: When the backend process starts
     Enforcer->>Mongo: load every policy row
@@ -337,12 +433,20 @@ sequenceDiagram
     opt a manager, not an admin
         Backend->>Keycloak: may they manage this instance?
     end
-    Backend->>Enforcer: add_policy
+    Backend->>Keycloak: the user, to check they exist
+    Backend->>S3: list the buckets of every instance
+    loop each bucket
+        Backend->>DB: its root folder row, created if missing
+    end
+    Backend->>Enforcer: add_policies, then add_policy
     Enforcer->>Enforcer: already in the list? (scan)
     Enforcer->>Mongo: insert the row
     Backend-->>Frontend: 201
     Frontend->>Backend: GET /policies/ (reload the list)
     Backend->>Enforcer: the policies (scan of the list)
+    loop each user with a policy
+        Backend->>Keycloak: their username
+    end
     Backend-->>Frontend: policies
 
     Admin->>Frontend: Delete a policy
@@ -356,6 +460,46 @@ sequenceDiagram
 Each backend process keeps its own list. A policy created or deleted through one process isn't seen by
 another until that process restarts. Researchers see their own policies with `GET /policies/me`, a scan
 of the same list.
+
+The list is loaded by Casbin's line reader, which treats `[` and `(` as opening a group. A stored path
+with one left unclosed, such as `study/a\[b` (a valid regular expression), loads as three fields
+instead of four, and from then on every storage check fails with an error, for every user. A policy
+saved while the process runs works until the next restart.
+
+## Cost of each operation
+
+P is the number of policies in the system, everyone's, not just the user's. Timed in the backend
+image with 1,000 to 100,000 policies, both kinds of check grow in step with P:
+
+| Check | Cost |
+| --- | --- |
+| Tree check (`get_allowed_actions`) | about 0.8 µs × P (8 ms at 10,000) |
+| Storage check, denied | about 2.8 µs × P (28 ms at 10,000) |
+| Storage check, allowed | from 0.1 ms up to 2.8 µs × P: it stops at the first policy that allows, and a newer policy sits later in the list |
+
+Counts for each operation, from the recorded runs (small tree: 21 files; large: 652 files):
+
+| Operation | Policy checks | SQL statements | Calls out | Grows with |
+| --- | --- | --- | --- | --- |
+| Browse the top level | one per bucket root | 1, plus up to 2 per allowed root | list buckets | buckets |
+| Open a folder | 1 + one per child (3 and 33) | 3, plus up to 2 per allowed child folder | list buckets | children |
+| Search | one per bucket root, then one per folder and file inside allowed folders (19 and 62) | 1, plus 2 per allowed bucket, which return every folder and file in it | list buckets | visible folders and files |
+| Download one file | 1 | 1 | none (the URL is signed locally) | |
+| Download folders | one per file under them, including files the user can't read (bucket root: 21 and 652) | 1 per ticked folder, +1 | list buckets; bundler | files under the folders |
+| Bundle status, download link | 0 | 0 | bundler | polled every 2 s |
+| Upload one file | 2 | 8 | HEAD the object | |
+| Upload a folder of N files | N + 1 (5 and 21) | about 5 per file (31 and 111) | HEAD per file | N |
+| Delete a file | 1 | 2 | delete the object | |
+| Delete a folder | 1, whatever its size | 4 | list and delete, per 1,000 objects | objects in it (storage calls only) |
+| Create a policy | 0 (a duplicate scan) | one per bucket of every instance | list buckets per instance; Keycloak 2 | buckets |
+| List policies | 0 (one scan) | 0 | Keycloak, one per user with a policy (8; 208 with 200 more users) | users |
+| List my policies, delete a policy | 0 (one scan) | 0 | | |
+
+Every check is multiplied by P, so the operations that check per child or per file carry it. For
+example, at 10,000 policies (arithmetic from the figures above, not measured): opening a folder with
+100 children spends about 0.8 s on checks; a search where the user can see 5,000 files about 40 s;
+downloading a bucket root with 10,000 files the user mostly can't read up to about 280 s. The number
+of policies in production wasn't available for this page.
 
 ## Routes with no caller in the frontend
 
