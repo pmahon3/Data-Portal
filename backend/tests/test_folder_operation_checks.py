@@ -7,32 +7,30 @@ A user allowed to delete one file can delete its whole folder; a user allowed to
 replace the others with a folder upload. Each request should be refused, or act only on files the
 user could delete or write one by one.
 
-Calls the endpoints directly with the real Casbin model and stand-ins for the database and storage:
+Calls the endpoints directly with the application's enforcer and stand-ins for the database and storage:
 no database, Keycloak or storage needed.
 """
 
 import asyncio
 import os
-from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
-import casbin
 import pytest
 from fastapi import HTTPException
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:1/test")  # read at import, never used
 
 from api.v0_1.endpoints import s3_endpoints as endpoint
+from policy_check import new_manager
 
-MODEL = Path(__file__).resolve().parents[1] / "core" / "services" / "policies" / "casbin" / "model.conf"
 USER, INSTANCE, BUCKET = uuid4(), uuid4(), "bucket"
 
 class PolicyManager:
-    """The real Casbin model, with the user's policies held in memory."""
+    """The application's enforcer, with the user's policies held in memory."""
 
     def __init__(self, *policies):
-        self.enforcer = casbin.Enforcer(str(MODEL))
+        self.enforcer = new_manager().enforcer
         for action, resource in policies:
             self.enforcer.add_policy(str(USER), str(INSTANCE), resource, action)
 
