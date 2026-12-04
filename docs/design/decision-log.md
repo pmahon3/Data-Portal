@@ -20,8 +20,9 @@ Decided by Patrick, Ishan and Alireza (INN-297, 2026-11-26). Policy paths are ma
 the rest: a file ending (`folder/*.nii`, or `folder/**/*.nii` at any depth) or the same subfolder in
 every participant (`study/sub-*/anat/*`). Casbin's enforcer stays (Patrick, 2026-12-03, over a
 decision layer of our own). Patterns are matched by a small function of ours registered with the
-enforcer, not Casbin's `globMatch`, which in 1.43.0 reads `**` as `*` and `?` and brackets as
-patterns. Only `*` and `**` are pattern characters, so a name with `?` or brackets means itself and
+enforcer, not Casbin's `globMatch`: the backend image installs two Casbin packages into one folder
+(`casbin` 1.43.0, and `pycasbin` 2.8.0 for the MongoDB adapter), and `globMatch` handles `**` or not
+depending on which was installed last. Both read `?` and brackets as patterns. Only `*` and `**` are pattern characters, so a name with `?` or brackets means itself and
 users never escape anything ([AC-5](../requirements/access-control.md#ac-5)); a file whose name
 contains `*` is granted through its folder. The bucket is always named in full. Because a
 pattern can cover only some of a folder's files, folder operations and folder listings check each
