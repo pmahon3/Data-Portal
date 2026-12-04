@@ -15,26 +15,40 @@ Its literal-path half is superseded by [DS-path-patterns](#ds-path-patterns) (20
 
 ### <a id="ds-path-patterns"></a>DS-path-patterns. Policy paths with keyMatch and glob
 
-Decided by Patrick, Ishan and Alireza (INN-297, 2026-11-26); built with Casbin's own functions and
-nothing of ours (Patrick, 2026-12-04). A policy path is a file, a folder and everything in it
+Decided by Patrick, Ishan and Alireza (INN-297, 2026-11-26); built on Casbin's own matching functions
+(Patrick, 2026-12-04). A policy path is a file, a folder and everything in it
 (`bucket/folder/*`), `*` for everything, or a glob pattern: a file ending (`folder/*.nii`, or
 `folder/**/*.nii` at any depth) or the same subfolder in every participant (`study/sub-*/anat/*`).
-Casbin's enforcer stays (Patrick, 2026-12-03, over a decision layer of our own). `model.conf` sends a
-path with a `*` other than a final `/*` to `globMatch` and every other path to `keyMatch`, which a
-pattern can't go through because it reads everything before the first `*` as a prefix. In a pattern,
-glob's own characters apply: `?` is one character and `[12]` one of those listed (Patrick,
-2026-12-04); a path without `*` is compared exactly, brackets and `?` included, so users never escape
-anything ([AC-5](../requirements/access-control.md#ac-5)). `*` skips hidden files. The bucket is always
-named in full; the old regular-expression forms (`folder/.*`, `.*`) are refused, since as patterns
-they would cover only hidden files. `pycasbin` 2.8.0 is pinned in place of `casbin`: the two install
-into one folder, and `casbin`'s `globMatch` reads `**` as `*`. The folders inside the part of a pattern
-before its first `*` can be opened, so folders with nothing the pattern covers show by name: a sibling it skips, or every folder in the bucket for `bucket/*.csv`. That falls short of [AC-1](../requirements/access-control.md#ac-1) (only the folders on the path to what a user holds), and the tests show it.
+Casbin's enforcer stays (Patrick, 2026-12-03, over a decision layer of our own).
+
+One definition says what a policy path covers: `covers()` in `core/utils/policy_paths.py`, which
+`model.conf`'s matcher calls and the file tree calls too (Patrick, 2026-12-04). A policy path names a
+set of paths; a file request names itself and a folder request everything that could be under it; the
+request is allowed when the two share a path. So a folder can be browsed exactly when it leads to
+something the policy covers ([AC-1](../requirements/access-control.md#ac-1)). Inside, a path with a
+`*` other than a final `/*` goes to Casbin's `globMatch` and every other path to its `keyMatch`, which
+a pattern can't go through because it reads everything before the first `*` as a prefix; a folder leads
+to a pattern's files when it matches the pattern cut short of its last part. The built-in functions
+alone couldn't ask that: a first version judged a folder by the text before the pattern's first `*`,
+which opened every folder inside that text (a whole bucket for `bucket/*.csv`) and missed folders when
+`?` or `[…]` came first. `covers()` is registered with the enforcer by `CasbinPolicyManager`; an
+enforcer built from `model.conf` without it raises on every check.
+
+In a pattern, glob's own characters apply: `?` is one character and `[12]` one of those listed
+(Patrick, 2026-12-04); a path without `*` is compared exactly, brackets and `?` included, so users
+never escape anything ([AC-5](../requirements/access-control.md#ac-5)). `*` skips hidden files. A final
+`/*` on its own covers any depth and hidden files; after another `*` it covers one level. The bucket is
+always named in full; the old regular-expression forms (`folder/.*`, `.*`) are refused, since as
+patterns they would cover only hidden files. `pycasbin` 2.8.0 is pinned in place of `casbin`: the two
+install into one folder, and `casbin`'s `globMatch` reads `**` as `*`.
 Because a pattern can cover only some of a folder's files, folder operations and folder listings check
 each file ([AC-2](../requirements/access-control.md#ac-2), [AC-1](../requirements/access-control.md#ac-1));
-those fixes (INN-293, INN-294) are part of the same MR. Rests on AC-5's revised wording, which awaits
+those fixes (INN-293, INN-294) are part of the same MR. Create folder and ensure path still check
+write once, on the parent folder. Rests on AC-5's revised wording, which awaits
 Kelly's review; if paths stay literal, the save check refuses patterns again and the rest stands. Built
 on `fix/INN-297-literal-paths` (!175: "fix(authz): patterns in policy paths, decided by Casbin's
-keyMatch and globMatch").
+keyMatch and globMatch", then "fix(authz): one definition of what a policy path covers, so only folders
+leading to a grant can be browsed").
 
 Scale: every check reads every policy on the server, everyone's, not only the user's (built image,
 2026-12-04). A denied storage check costs about 2.8 µs per policy (28 ms at 10,000), the file tree's
@@ -43,7 +57,9 @@ policy (`keyMatch`), while the patterns in use fit the 256 compiled patterns `gl
 each costs more (about 67 µs at 500 distinct patterns, 227 µs at 1,000). Through a whole check, 100 of a
 user's own patterns cost the same as 100 folder policies; 1,000 make it about 270 ms against 46 ms. So
 [AC-11](../requirements/access-control.md#ac-11)'s 1 ms per check holds up to about 350 policies on the
-server, and a listing or folder operation costs its number of entries times that. AC-11 is low priority.
+server, and a listing or folder operation costs its number of entries times that. A folder request
+under a pattern costs one `globMatch` per cut of the pattern (three for `f/**/*.nii`: about 67 µs per own
+pattern against 25 µs for a file request). AC-11 is low priority.
 
 ### <a id="ds-listing-action"></a>DS-listing-action. The listing API takes an action
 
