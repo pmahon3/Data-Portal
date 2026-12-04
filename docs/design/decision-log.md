@@ -28,7 +28,7 @@ anything ([AC-5](../requirements/access-control.md#ac-5)). `*` skips hidden file
 named in full; the old regular-expression forms (`folder/.*`, `.*`) are refused, since as patterns
 they would cover only hidden files. `pycasbin` 2.8.0 is pinned in place of `casbin`: the two install
 into one folder, and `casbin`'s `globMatch` reads `**` as `*`. The folders inside the part of a pattern
-before its first `*` can be opened, so a few folders with nothing the pattern covers show by name.
+before its first `*` can be opened, so folders with nothing the pattern covers show by name: a sibling it skips, or every folder in the bucket for `bucket/*.csv`. That falls short of [AC-1](../requirements/access-control.md#ac-1) (only the folders on the path to what a user holds), and the tests show it.
 Because a pattern can cover only some of a folder's files, folder operations and folder listings check
 each file ([AC-2](../requirements/access-control.md#ac-2), [AC-1](../requirements/access-control.md#ac-1));
 those fixes (INN-293, INN-294) are part of the same MR. Rests on AC-5's revised wording, which awaits
@@ -36,11 +36,13 @@ Kelly's review; if paths stay literal, the save check refuses patterns again and
 on `fix/INN-297-literal-paths` (!175: "fix(authz): patterns in policy paths, decided by Casbin's
 keyMatch and globMatch").
 
-Scale: every check reads every policy on the server, everyone's, not only the user's; patterns add
-nothing measurable (built image, 2026-12-04). A denied storage check costs about 2.8 µs per policy
-(28 ms at 10,000), the file tree's check about 0.8 µs per policy, as on `development` today. So
-[AC-11](../requirements/access-control.md#ac-11)'s 1 ms per check holds up to about 350 policies, and a
-listing or folder operation costs its number of entries times that. AC-11 is low priority.
+Scale: every check reads every policy on the server, everyone's, not only the user's (built image,
+2026-12-04). A denied storage check costs about 2.8 µs per policy (28 ms at 10,000), the file tree's
+check about 0.8 µs per policy, as on `development` today. Each of the user's own pattern policies adds
+about 0.23 ms to every check (`globMatch`): 1,000 of them make a check about 270 ms, against 46 ms for
+1,000 folder policies (an earlier emulation gave 19 ms at 2,000). So
+[AC-11](../requirements/access-control.md#ac-11)'s 1 ms per check holds up to about 350 policies on the
+server, and a listing or folder operation costs its number of entries times that. AC-11 is low priority.
 
 ### <a id="ds-listing-action"></a>DS-listing-action. The listing API takes an action
 
