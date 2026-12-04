@@ -101,6 +101,12 @@ FOLDERS_TO_PATTERNS = [
     pytest.param(["bucket/f/*.nii"], "bucket/f/", True, id="the folder of an ending"),
     regex(["bucket/f/**/*.nii"], "bucket/f/a/b/", True, id="a subfolder, at any depth"),
     pytest.param(["bucket/f/*.nii"], "bucket/fx/", False, id="a folder whose name starts the same"),
+    # What the minimal rule also opens: every folder inside the part before the first "*", whether or not
+    # the pattern can match anything in it. A known gap against AC-1 (only folders on the path to what a
+    # user holds), shown here so it can't widen unnoticed.
+    regex(["s/sub-*/anat/*"], "s/sub-01/func/", True, id="also opened: a sibling the pattern skips"),
+    regex(["bucket/f/*.nii"], "bucket/f/a/", True, id="also opened: a subfolder an ending skips"),
+    regex(["bucket/*.csv"], "bucket/any/", True, id="also opened: every folder, for an early star"),
 ]
 
 DOTS_AND_TILDES = [
