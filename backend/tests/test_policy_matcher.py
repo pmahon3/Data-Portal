@@ -12,12 +12,15 @@ Each table is (policies, request, expected), one per kind of policy or request; 
 row checks. Requests are decided as the storage routes decide them (validate_policy), and the file
 tree's check (get_allowed_actions) must agree on every row.
 
-Verifies: AC-5, AC-6 (patterns), AC-1 (the folders above a grant can be browsed), AC-3 (actions)
+Verifies: AC-5, AC-6 (patterns), AC-1 (only the folders leading to a grant can be browsed), AC-3 (actions)
 """
+
+import itertools
 
 import pytest
 
-from policy_check import allowed, tree_allowed
+from core.services.policies.models import Policy
+from policy_check import INSTANCE, USER, allowed, manager, tree_allowed
 
 # Development reads policy paths as regular expressions
 REGEX = pytest.mark.xfail(strict=True, reason="policy paths are read as regular expressions")
@@ -89,9 +92,8 @@ REQUEST_PLACES = [
     pytest.param(["bucket//f/*"], "bucket/f/x.txt", False, id="a policy with // names another folder"),
 ]
 
-# Browsing: a folder request ("bucket/folder/") is allowed on the way to what a policy covers. Under a
-# pattern, every folder inside the part before its first "*" can be opened; what is listed in it is
-# still checked file by file.
+# Browsing: a folder request ("bucket/folder/") is allowed exactly when the folder leads to something a
+# policy covers (AC-1). Under a pattern, that is a folder matching the pattern's parts down to its depth.
 FOLDERS_TO_PATTERNS = [
     pytest.param(["s/sub-*/anat/*"], "s/", True, id="the folder a pattern starts in"),
     regex(["s/sub-*/anat/*"], "s/sub-01/", True, id="a folder matching a star"),
@@ -101,12 +103,24 @@ FOLDERS_TO_PATTERNS = [
     pytest.param(["bucket/f/*.nii"], "bucket/f/", True, id="the folder of an ending"),
     regex(["bucket/f/**/*.nii"], "bucket/f/a/b/", True, id="a subfolder, at any depth"),
     pytest.param(["bucket/f/*.nii"], "bucket/fx/", False, id="a folder whose name starts the same"),
-    # What the minimal rule also opens: every folder inside the part before the first "*", whether or not
-    # the pattern can match anything in it. A known gap against AC-1 (only folders on the path to what a
-    # user holds), shown here so it can't widen unnoticed.
-    regex(["s/sub-*/anat/*"], "s/sub-01/func/", True, id="also opened: a sibling the pattern skips"),
-    regex(["bucket/f/*.nii"], "bucket/f/a/", True, id="also opened: a subfolder an ending skips"),
-    regex(["bucket/*.csv"], "bucket/any/", True, id="also opened: every folder, for an early star"),
+    pytest.param(["s/sub-*/anat/*"], "s/sub-01/func/", False, id="a sibling the pattern skips"),
+    pytest.param(["s/sub-*/anat/*"], "s/sub-01/anat/deeper/", False, id="a folder below the pattern's files"),
+    pytest.param(["bucket/f/*.nii"], "bucket/f/a/", False, id="a subfolder an ending skips"),
+    pytest.param(["bucket/*.csv"], "bucket/any/", False, id="no folder, for a pattern on the bucket's own files"),
+    regex(["bucket/study*"], "bucket/study-1/", False, id="a folder named like a file the pattern covers"),
+    regex(["s/sub-[0-9][0-9]/anat/*.nii"], "s/sub-01/anat/", True, id="brackets before the first star"),
+    regex(["bucket/?/*.txt"], "bucket/a/", True, id="a ? before the first star"),
+    regex(["bucket/f/**/x/*.nii"], "bucket/f/x/", True, id="any depth, taking no folders"),
+    pytest.param(["bucket/f/**/*.nii"], "bucket/f/.hidden/", False, id="a hidden folder under any depth"),
+]
+
+# A small tree for the property below: hidden names, a folder and a file with the same name
+TREE_FOLDERS = ["sub-01", "anat", "f", "x", ".h"]
+TREE_FILES = ["x.nii", "a.txt", ".x.nii", "s.csv", "sub-01"]
+LEADS_TO = [
+    "b/*/x.nii", "b/sub*", "b/f/*", "b/f/x/a.txt",
+    regex("b/sub-*/anat/*"), regex("b/f/*.nii"), regex("b/*.csv"), regex("b/f/**/*.nii"), regex("b/**/x/*.nii"),
+    regex("b/sub-[0-9][0-9]/*/a.txt"), regex("b/?/*.txt"), regex("b/f/.h/*.nii"), regex("*"),
 ]
 
 DOTS_AND_TILDES = [
@@ -194,6 +208,24 @@ def test_a_request_is_judged_by_where_it_sits_in_the_tree(policies, request_path
 def test_the_folders_leading_to_a_pattern_can_be_browsed(policies, folder, expected):
     """AC-1. A user can open the folders on the way to what a pattern covers."""
     assert allowed(policies, folder) is expected
+
+
+@pytest.mark.parametrize("policy", LEADS_TO)
+def test_a_folder_is_opened_exactly_when_it_leads_to_something_covered(policy):
+    """AC-1, over every folder up to two deep in a small tree: opened when a file under it is covered."""
+    policies = manager([policy])
+
+    def read(path):
+        return policies.validate_policy(Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=path, action="read"))
+
+    folders = ["b/"]
+    for depth in (1, 2, 3):
+        folders += ["b/" + "/".join(names) + "/" for names in itertools.product(TREE_FOLDERS, repeat=depth)]
+    covered = [folder + name for folder in folders for name in TREE_FILES if read(folder + name)]
+    assert covered, "the tree holds nothing this policy covers"
+    leading = {folder for folder in folders if any(path.startswith(folder) for path in covered)}
+    opened = {folder for folder in folders if folder.count("/") <= 3 and read(folder)}
+    assert opened == {folder for folder in leading if folder.count("/") <= 3}
 
 
 @pytest.mark.parametrize("policies, request_path, expected", DOTS_AND_TILDES)
