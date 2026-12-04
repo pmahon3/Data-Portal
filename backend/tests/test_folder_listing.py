@@ -90,3 +90,20 @@ def test_a_folder_listing_shows_only_files_the_user_may_read(monkeypatch):
 @UNFILTERED_LISTING_BUG
 def test_a_listing_above_a_file_shows_only_the_path_to_it(monkeypatch):
     assert listing("/", monkeypatch) == ({"/patient-7/"}, set())
+
+
+# A pattern grant covers part of a folder: the files whose names it matches
+
+
+@UNFILTERED_LISTING_BUG
+def test_a_listing_under_an_ending_shows_only_the_files_it_matches(monkeypatch):
+    monkeypatch.setitem(globals(), "GRANT", ("read", "study/patient-7/*.csv"))
+    monkeypatch.setitem(globals(), "TREE", {"/patient-7/": ([], ["summary.csv", "scan.nii"])})
+    assert listing("/patient-7/", monkeypatch) == (set(), {"patient-7/summary.csv"})
+
+
+@UNFILTERED_LISTING_BUG
+def test_a_listing_above_a_pattern_shows_only_the_folders_it_can_reach(monkeypatch):
+    monkeypatch.setitem(globals(), "GRANT", ("read", "study/sub-*/anat/*"))
+    monkeypatch.setitem(globals(), "TREE", {"/": (["/sub-01/", "/derivatives/"], ["protocol.pdf"])})
+    assert listing("/", monkeypatch) == ({"/sub-01/"}, set())

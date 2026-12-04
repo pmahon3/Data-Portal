@@ -139,3 +139,27 @@ def test_delete_on_a_folder_deletes_everything_in_it(setup, monkeypatch):
     policies = PolicyManager(("delete", "bucket/del/*"))
     asyncio.run(endpoint.delete_folder(1, "qa", BUCKET, {"preferred_username": "alice"}, Session("/del/"), users, policies, instances))
     assert sorted(agent.deleted) == ["bucket/del/one.nii", "bucket/del/two.nii"]
+
+
+# A pattern grant covers part of a folder: the files whose names it matches
+
+
+@WHOLE_FOLDER_BUG
+def test_delete_on_an_ending_does_not_delete_other_files_in_the_folder(setup, monkeypatch):
+    agent, users, instances = setup
+    monkeypatch.setattr(endpoint, "list_keys_under_prefix", lambda s3, bucket, prefix: ["del/one.nii", "del/notes.txt"])
+    policies = PolicyManager(("delete", "bucket/del/*.nii"))
+    call = endpoint.delete_folder(1, "qa", BUCKET, {"preferred_username": "alice"}, Session("/del/"), users, policies, instances)
+    assert refused(call) or agent.deleted == ["bucket/del/one.nii"]
+    assert "bucket/del/notes.txt" not in agent.deleted
+
+
+@WHOLE_FOLDER_BUG
+def test_write_on_an_ending_does_not_allow_replacing_other_files_by_folder_upload(setup):
+    agent, users, instances = setup
+    policies = PolicyManager(("write", "bucket/over/*.nii"))
+    payload = endpoint.FolderUploadInitIn(instance_name="qa", bucket=BUCKET, parent_id=1, on_conflict="replace",
+                                          files=[{"relative_path": "scan.nii"}, {"relative_path": "theirs.csv"}])
+    session = Session("/over/", existing_keys=["over/scan.nii", "over/theirs.csv"])
+    call = endpoint.folder_upload_init(payload, {"preferred_username": "alice"}, session, users, policies, instances)
+    assert refused(call) or "bucket/over/theirs.csv" not in agent.write_links
