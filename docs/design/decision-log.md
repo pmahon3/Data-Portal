@@ -15,28 +15,32 @@ Its literal-path half is superseded by [DS-path-patterns](#ds-path-patterns) (20
 
 ### <a id="ds-path-patterns"></a>DS-path-patterns. Policy paths with keyMatch and glob
 
-Decided by Patrick, Ishan and Alireza (INN-297, 2026-11-26). Policy paths are matched with Casbin's
-`keyMatch` for a file or a folder and everything in it (`bucket/folder/*`), and glob patterns for
-the rest: a file ending (`folder/*.nii`, or `folder/**/*.nii` at any depth) or the same subfolder in
-every participant (`study/sub-*/anat/*`). Casbin's enforcer stays (Patrick, 2026-12-03, over a
-decision layer of our own). Patterns are matched by a small function of ours registered with the
-enforcer, not Casbin's `globMatch`: the backend image installs two Casbin packages into one folder
-(`casbin` 1.43.0, and `pycasbin` 2.8.0 for the MongoDB adapter), and `globMatch` handles `**` or not
-depending on which was installed last. Both read `?` and brackets as patterns. Only `*` and `**` are pattern characters, so a name with `?` or brackets means itself and
-users never escape anything ([AC-5](../requirements/access-control.md#ac-5)); a file whose name
-contains `*` is granted through its folder. The bucket is always named in full. Because a
-pattern can cover only some of a folder's files, folder operations and folder listings check each
-file ([AC-2](../requirements/access-control.md#ac-2), [AC-1](../requirements/access-control.md#ac-1)).
-Rests on AC-5's revised wording, which awaits Kelly's review; if paths stay literal, the save check
-refuses patterns again and the rest stands. Built on `feat/policy-path-patterns` ("fix(authz):
-patterns in policy paths, matched part by part"), which goes onto GitLab `development` after
-`fix/INN-297-literal-paths`.
+Decided by Patrick, Ishan and Alireza (INN-297, 2026-11-26); built with Casbin's own functions and
+nothing of ours (Patrick, 2026-12-04). A policy path is a file, a folder and everything in it
+(`bucket/folder/*`), `*` for everything, or a glob pattern: a file ending (`folder/*.nii`, or
+`folder/**/*.nii` at any depth) or the same subfolder in every participant (`study/sub-*/anat/*`).
+Casbin's enforcer stays (Patrick, 2026-12-03, over a decision layer of our own). `model.conf` sends a
+path with a `*` other than a final `/*` to `globMatch` and every other path to `keyMatch`, which a
+pattern can't go through because it reads everything before the first `*` as a prefix. In a pattern,
+glob's own characters apply: `?` is one character and `[12]` one of those listed (Patrick,
+2026-12-04); a path without `*` is compared exactly, brackets and `?` included, so users never escape
+anything ([AC-5](../requirements/access-control.md#ac-5)). `*` skips hidden files. The bucket is always
+named in full; the old regular-expression forms (`folder/.*`, `.*`) are refused, since as patterns
+they would cover only hidden files. `pycasbin` 2.8.0 is pinned in place of `casbin`: the two install
+into one folder, and `casbin`'s `globMatch` reads `**` as `*`. The folders inside the part of a pattern
+before its first `*` can be opened, so a few folders with nothing the pattern covers show by name.
+Because a pattern can cover only some of a folder's files, folder operations and folder listings check
+each file ([AC-2](../requirements/access-control.md#ac-2), [AC-1](../requirements/access-control.md#ac-1));
+those fixes (INN-293, INN-294) are part of the same MR. Rests on AC-5's revised wording, which awaits
+Kelly's review; if paths stay literal, the save check refuses patterns again and the rest stands. Built
+on `fix/INN-297-literal-paths` (!175: "fix(authz): patterns in policy paths, decided by Casbin's
+keyMatch and globMatch").
 
-Scale: Casbin's enforcer tries each of a user's policies in turn, so a check grows with how many they
-hold; about 19 ms per check at 2,000 permissions was measured for glob (emulated, INN-297), against
-[AC-11](../requirements/access-control.md#ac-11)'s 1 ms target, and with per-file checks a listing's
-cost grows with its entries times that. A pattern with several `**` parts costs more on deep paths.
-No timing test at AC-11's sizes yet; AC-11 is low priority.
+Scale: every check reads every policy on the server, everyone's, not only the user's; patterns add
+nothing measurable (built image, 2026-12-04). A denied storage check costs about 2.8 µs per policy
+(28 ms at 10,000), the file tree's check about 0.8 µs per policy, as on `development` today. So
+[AC-11](../requirements/access-control.md#ac-11)'s 1 ms per check holds up to about 350 policies, and a
+listing or folder operation costs its number of entries times that. AC-11 is low priority.
 
 ### <a id="ds-listing-action"></a>DS-listing-action. The listing API takes an action
 
