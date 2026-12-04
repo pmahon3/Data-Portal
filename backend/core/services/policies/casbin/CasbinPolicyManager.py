@@ -37,6 +37,8 @@ class CasbinPolicyManager:
 
         # Pass the adapter to the Enforcer so it owns policy persistence
         self.enforcer = Enforcer(os.environ['ENFORCER_MODEL'], adapter, enable_log=False)
+        # model.conf's matcher calls covers(): without it every check raises
+        self.enforcer.add_function("covers", covers)
         self.enforcer.enable_auto_save(True)
         self._actions = ['read', 'write', 'share']
 
@@ -228,8 +230,7 @@ class CasbinPolicyManager:
         for p in policies:
             p_sub, p_dom, p_obj, p_act = p[0], p[1], p[2], p[3]
             
-            # The same rule as model.conf: the policy covers the resource, or the resource is a folder
-            # on the way to what the policy covers
+            # The rule model.conf's matcher calls
             if covers(resource, p_obj):
                 # The policy's action, or every action for "*"
                 for action in actions_to_check:

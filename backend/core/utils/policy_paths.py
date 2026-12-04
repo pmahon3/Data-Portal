@@ -1,27 +1,22 @@
 """
 A policy path is a file ("bucket/path/file.txt"), a folder and everything in it ("bucket/folder/*"),
 everything on the storage instance ("*"), or a glob pattern: any other path with a "*"
-("bucket/folder/*.nii", "bucket/folder/**/*.nii", "study/sub-*/anat/*"). Casbin's keyMatch decides a
-file or folder and its globMatch a pattern (model.conf); in a pattern "*" is any run of characters in
-one name, "**" any number of folders, "?" one character and "[...]" one of the characters listed.
-These checks keep every other kind of path out of the policy store, and keep requests that could
-climb out of a folder out of decisions.
+("bucket/folder/*.nii", "bucket/folder/**/*.nii", "study/sub-*/anat/*"). covers() says what a policy
+path covers, for model.conf and the file tree alike: Casbin's keyMatch decides a file or folder and its
+globMatch a pattern; in a pattern "*" is any run of characters in one name, "**" any number of
+folders, "?" one character and "[...]" one of the characters listed. The save checks keep every other
+kind of path out of the policy store, and keep requests that could climb out of a folder out of
+decisions.
 
-Requirements: AC-5, AC-6 (docs/requirements/access-control.md).
+Requirements: AC-1, AC-5, AC-6 (docs/requirements/access-control.md).
 """
 
 from __future__ import annotations
-
-import re
 
 from casbin.util.builtin_operators import glob_match, key_match
 
 ALL = "*"
 ANY_DEPTH = "**"
-
-# A path with a "*" other than "*" on its own or a final "/*" is a pattern. model.conf holds the same
-# expression; Casbin's regexMatch anchors it at the start of the path.
-PATTERN = ".*([*].*[*]|[*][^*]|[^/][*]$)"
 
 # Casbin's MongoDB adapter joins a policy's fields with ", " and splits them again when it loads them,
 # treating brackets as grouping. A path with a comma or an unmatched bracket would load as a different
@@ -93,21 +88,35 @@ def saved_policy_action(action: str) -> str:
     raise ValueError("A policy's action is one word (e.g. 'read'), or * for every action.")
 
 
+def is_pattern(policy: str) -> bool:
+    """
+    Return whether a policy path is a glob pattern: it has a "*" other than "*" on its own or one final "/*".
+
+    Example: "b/f/*.nii" -> True; "b/sub-*/anat/*" -> True; "b/f/*" -> False; "*" -> False
+    """
+    return policy != ALL and ALL in policy.removesuffix("/" + ALL)
+
+
 def covers(request: str, policy: str) -> bool:
     """
-    Return whether a policy path covers a requested path, as model.conf's matcher decides it: keyMatch
-    for a file or folder, globMatch for a pattern, and a folder request ("bucket/folder/") on the way to
-    what the policy covers, so it can be browsed. For the file tree, which reads the user's policies
-    itself.
+    Return whether a policy path covers any path a request names: a file request ("bucket/a.txt") names
+    itself, a folder request ("bucket/folder/") everything that could be under it, so a folder is
+    allowed exactly when it leads to something the policy covers. model.conf calls this for every
+    decision, and the file tree for the user's own policies.
 
-    Example: ("b/f/x.nii", "b/f/*.nii") -> True; ("b/f/x.txt", "b/f/*.nii") -> False; ("b/", "b/f/*.nii") -> True
+    Casbin's keyMatch decides a file or folder policy and its globMatch a pattern. A folder leads to a
+    pattern's files when it matches the pattern cut short of its last part, at any depth.
+
+    Example: ("b/f/x.nii", "b/f/*.nii") -> True; ("b/f/x.txt", "b/f/*.nii") -> False
+    Example: ("b/sub-01/anat/", "b/sub-*/anat/*") -> True; ("b/sub-01/func/", "b/sub-*/anat/*") -> False
     """
-    if re.match(PATTERN, policy):
-        if glob_match(request, policy):
-            return True
-    elif key_match(request, policy):
-        return True
-    return request.endswith("/") and (key_match(policy, request + ALL) or key_match(request, policy))
+    folder = request.endswith("/")
+    if not is_pattern(policy):
+        return key_match(request, policy) or (folder and key_match(policy, request + ALL))
+    if not folder:
+        return glob_match(request, policy)
+    parts = policy.split("/")
+    return any(glob_match(request[:-1], "/".join(parts[:depth])) for depth in range(1, len(parts)))
 
 
 def is_safe_request_path(path: str) -> bool:

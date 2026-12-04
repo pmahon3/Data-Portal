@@ -22,15 +22,6 @@ import pytest
 from core.services.policies.models import Policy
 from policy_check import INSTANCE, USER, allowed, manager, tree_allowed
 
-BY_FIRST_STAR = pytest.mark.xfail(strict=True, reason="a folder under a pattern is judged by the text before "
-                                 "the pattern's first '*', or as a file would be")
-
-
-def by_first_star(*values, **kwargs):
-    """A row that needs folders judged by what a pattern can cover under them."""
-    return pytest.param(*values, **kwargs, marks=BY_FIRST_STAR)
-
-
 POLICY_SHAPES = [
     pytest.param(["bucket/a.txt"], "bucket/a.txt", True, id="a file covers itself"),
     pytest.param(["bucket/f/*"], "bucket/f/a.txt", True, id="a folder covers what is inside"),
@@ -103,15 +94,15 @@ FOLDERS_TO_PATTERNS = [
     pytest.param(["bucket/f/*.nii"], "bucket/f/", True, id="the folder of an ending"),
     pytest.param(["bucket/f/**/*.nii"], "bucket/f/a/b/", True, id="a subfolder, at any depth"),
     pytest.param(["bucket/f/*.nii"], "bucket/fx/", False, id="a folder whose name starts the same"),
-    by_first_star(["s/sub-*/anat/*"], "s/sub-01/func/", False, id="a sibling the pattern skips"),
-    by_first_star(["s/sub-*/anat/*"], "s/sub-01/anat/deeper/", False, id="a folder below the pattern's files"),
-    by_first_star(["bucket/f/*.nii"], "bucket/f/a/", False, id="a subfolder an ending skips"),
-    by_first_star(["bucket/*.csv"], "bucket/any/", False, id="no folder, for a pattern on the bucket's own files"),
-    by_first_star(["bucket/study*"], "bucket/study-1/", False, id="a folder named like a file the pattern covers"),
-    by_first_star(["s/sub-[0-9][0-9]/anat/*.nii"], "s/sub-01/anat/", True, id="brackets before the first star"),
-    by_first_star(["bucket/?/*.txt"], "bucket/a/", True, id="a ? before the first star"),
+    pytest.param(["s/sub-*/anat/*"], "s/sub-01/func/", False, id="a sibling the pattern skips"),
+    pytest.param(["s/sub-*/anat/*"], "s/sub-01/anat/deeper/", False, id="a folder below the pattern's files"),
+    pytest.param(["bucket/f/*.nii"], "bucket/f/a/", False, id="a subfolder an ending skips"),
+    pytest.param(["bucket/*.csv"], "bucket/any/", False, id="no folder, for a pattern on the bucket's own files"),
+    pytest.param(["bucket/study*"], "bucket/study-1/", False, id="a folder named like a file the pattern covers"),
+    pytest.param(["s/sub-[0-9][0-9]/anat/*.nii"], "s/sub-01/anat/", True, id="brackets before the first star"),
+    pytest.param(["bucket/?/*.txt"], "bucket/a/", True, id="a ? before the first star"),
     pytest.param(["bucket/f/**/x/*.nii"], "bucket/f/x/", True, id="any depth, taking no folders"),
-    by_first_star(["bucket/f/**/*.nii"], "bucket/f/.hidden/", False, id="a hidden folder under any depth"),
+    pytest.param(["bucket/f/**/*.nii"], "bucket/f/.hidden/", False, id="a hidden folder under any depth"),
 ]
 
 # A small tree for the property below: hidden names, a folder and a file with the same name
@@ -119,9 +110,9 @@ TREE_FOLDERS = ["sub-01", "anat", "f", "x", ".h"]
 TREE_FILES = ["x.nii", "a.txt", ".x.nii", "s.csv", "sub-01"]
 LEADS_TO = [
     "b/f/.h/*.nii", "b/f/*", "b/f/x/a.txt", "*",
-    by_first_star("b/*/x.nii"), by_first_star("b/sub*"), by_first_star("b/sub-*/anat/*"), by_first_star("b/f/*.nii"),
-    by_first_star("b/*.csv"), by_first_star("b/f/**/*.nii"), by_first_star("b/**/x/*.nii"),
-    by_first_star("b/sub-[0-9][0-9]/*/a.txt"), by_first_star("b/?/*.txt"),
+    "b/*/x.nii", "b/sub*", "b/sub-*/anat/*", "b/f/*.nii",
+    "b/*.csv", "b/f/**/*.nii", "b/**/x/*.nii",
+    "b/sub-[0-9][0-9]/*/a.txt", "b/?/*.txt",
 ]
 
 DOTS_AND_TILDES = [

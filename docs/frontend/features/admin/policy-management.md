@@ -17,7 +17,8 @@ everything in it, `*` for everything, or a glob pattern: `bucket/folder/*.nii` f
 file in a folder, `bucket/folder/**/*.nii` at any depth, `study/sub-*/anat/*` for the same folder
 in every participant. In a pattern `?` is any one character and `[12]` one of those listed; a path
 without `*` means exactly what it says, brackets and dots included. `*` skips hidden files (names
-starting with `.`). A path with a comma or an unmatched bracket is refused.
+starting with `.`). A path with a comma or an unmatched bracket is refused. A user can open only
+the folders that lead to something one of their policies covers.
 
 ## Page flow
 
