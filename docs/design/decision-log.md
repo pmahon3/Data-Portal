@@ -38,9 +38,10 @@ keyMatch and globMatch").
 
 Scale: every check reads every policy on the server, everyone's, not only the user's (built image,
 2026-12-04). A denied storage check costs about 2.8 µs per policy (28 ms at 10,000), the file tree's
-check about 0.8 µs per policy, as on `development` today. Each of the user's own pattern policies adds
-about 0.23 ms to every check (`globMatch`): 1,000 of them make a check about 270 ms, against 46 ms for
-1,000 folder policies (an earlier emulation gave 19 ms at 2,000). So
+check about 0.8 µs per policy, as on `development` today. A pattern policy costs about 24 µs per check (`globMatch`) against about 0.35 µs for a file or folder
+policy (`keyMatch`), while the patterns in use fit the 256 compiled patterns `globMatch` keeps; past that
+each costs more (about 67 µs at 500 distinct patterns, 227 µs at 1,000). Through a whole check, 100 of a
+user's own patterns cost the same as 100 folder policies; 1,000 make it about 270 ms against 46 ms. So
 [AC-11](../requirements/access-control.md#ac-11)'s 1 ms per check holds up to about 350 policies on the
 server, and a listing or folder operation costs its number of entries times that. AC-11 is low priority.
 
