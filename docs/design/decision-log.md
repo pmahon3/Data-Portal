@@ -50,8 +50,8 @@ on `fix/INN-297-literal-paths` (!175: "fix(authz): patterns in policy paths, dec
 keyMatch and globMatch", then "fix(authz): one definition of what a policy path covers, so only folders
 leading to a grant can be browsed").
 
-Scale: every check reads every policy on the server, everyone's, not only the user's (built image,
-2026-12-04). A denied storage check costs about 2.8 µs per policy (28 ms at 10,000), the file tree's
+Scale: every check reads every policy on the server, everyone's, not only the user's (measured
+2026-12-04, and again on the `covers()` matcher: unchanged). A denied storage check costs about 2.8 µs per policy (28 ms at 10,000), the file tree's
 check about 0.8 µs per policy, as on `development` today. A pattern policy costs about 24 µs per check (`globMatch`) against about 0.35 µs for a file or folder
 policy (`keyMatch`), while the patterns in use fit the 256 compiled patterns `globMatch` keeps; past that
 each costs more (about 67 µs at 500 distinct patterns, 227 µs at 1,000). Through a whole check, 100 of a
@@ -59,7 +59,8 @@ user's own patterns cost the same as 100 folder policies; 1,000 make it about 27
 [AC-11](../requirements/access-control.md#ac-11)'s 1 ms per check holds up to about 350 policies on the
 server, and a listing or folder operation costs its number of entries times that. A folder request
 under a pattern costs one `globMatch` per cut of the pattern (three for `f/**/*.nii`: about 67 µs per own
-pattern against 25 µs for a file request). AC-11 is low priority.
+pattern against 25 µs for a file request; through a whole check, 100 own patterns make a folder check
+35 ms against 32 ms for a file check, 1,000 make it 363 ms against 259 ms). AC-11 is low priority.
 
 ### <a id="ds-listing-action"></a>DS-listing-action. The listing API takes an action
 
