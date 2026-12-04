@@ -102,7 +102,7 @@ def test_create_policy_accepts_request_body(auth_headers):
     payload = {
         "username": "testuser",
         "instance_name": "test_instance",
-        "resource": "/test/resource/.*",
+        "resource": "test/resource/*",
         "action": "read"
     }
 
@@ -125,7 +125,7 @@ def test_delete_policy_accepts_request_body(auth_headers):
     payload = {
         "user_uuid": "00000000-0000-0000-0000-000000000000",
         "instance_uuid": "00000000-0000-0000-0000-000000000000",
-        "resource": "/test/.*",
+        "resource": "test/*",
         "action": "read"
     }
 
@@ -148,7 +148,7 @@ def test_create_policy_without_auth_fails():
     payload = {
         "username": "someone",
         "instance_name": "something",
-        "resource": "/test/.*",
+        "resource": "test/*",
         "action": "read"
     }
 
@@ -162,7 +162,7 @@ def test_delete_policy_without_auth_fails():
     payload = {
         "user_uuid": "00000000-0000-0000-0000-000000000000",
         "instance_uuid": "00000000-0000-0000-0000-000000000000",
-        "resource": "/test/.*",
+        "resource": "test/*",
         "action": "read"
     }
 
