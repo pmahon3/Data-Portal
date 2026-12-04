@@ -7,7 +7,7 @@ import casbin.util
 
 from core.db import get_mongo_database
 from core.services.policies.models import Policy, Agreement
-from core.utils.policy_paths import is_safe_request_path
+from core.utils.policy_paths import covers, is_safe_request_path
 
 
 class CasbinPolicyManager:
@@ -229,10 +229,8 @@ class CasbinPolicyManager:
             p_sub, p_dom, p_obj, p_act = p[0], p[1], p[2], p[3]
             
             # The same rule as model.conf: the policy covers the resource, or the resource is a folder
-            # on the way to something the policy covers. Paths are literal.
-            if casbin.util.key_match(resource, p_obj) or (
-                resource.endswith("/") and casbin.util.key_match(p_obj, resource + "*")
-            ):
+            # on the way to what the policy covers
+            if covers(resource, p_obj):
                 # The policy's action, or every action for "*"
                 for action in actions_to_check:
                     if p_act in (action, "*"):

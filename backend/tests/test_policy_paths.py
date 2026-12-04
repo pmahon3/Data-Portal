@@ -19,9 +19,6 @@ from casbin.persist.adapter import load_policy_line
 
 from policy_check import MODEL, create
 
-PATTERNS_REFUSED = pytest.mark.xfail(strict=True, reason="a pattern in a policy path is refused when saved")
-
-
 @pytest.mark.parametrize("path, saved", [
     pytest.param("bucket/study/scan.nii.gz", "bucket/study/scan.nii.gz", id="a file"),
     pytest.param("bucket/study/*", "bucket/study/*", id="a folder and everything in it"),
@@ -29,11 +26,11 @@ PATTERNS_REFUSED = pytest.mark.xfail(strict=True, reason="a pattern in a policy 
     pytest.param("/bucket/study/*", "bucket/study/*", id="a leading / is dropped"),
     pytest.param("bucket/scan (1).nii", "bucket/scan (1).nii", id="matched brackets"),
     pytest.param("bucket/scan[1].nii", "bucket/scan[1].nii", id="square brackets in a name"),
-    pytest.param("bucket/f/*.nii", "bucket/f/*.nii", id="an ending", marks=PATTERNS_REFUSED),
-    pytest.param("bucket/f/**/*.nii", "bucket/f/**/*.nii", id="an ending at any depth", marks=PATTERNS_REFUSED),
-    pytest.param("s/sub-*/anat/*", "s/sub-*/anat/*", id="a subfolder of every participant", marks=PATTERNS_REFUSED),
+    pytest.param("bucket/f/*.nii", "bucket/f/*.nii", id="an ending"),
+    pytest.param("bucket/f/**/*.nii", "bucket/f/**/*.nii", id="an ending at any depth"),
+    pytest.param("s/sub-*/anat/*", "s/sub-*/anat/*", id="a subfolder of every participant"),
     pytest.param("bucket/f/scan[12]?.nii", "bucket/f/scan[12]?.nii", id="? and brackets in a name"),
-    pytest.param("bucket/f/scan[12]*", "bucket/f/scan[12]*", id="? and brackets in a pattern", marks=PATTERNS_REFUSED),
+    pytest.param("bucket/f/scan[12]*", "bucket/f/scan[12]*", id="? and brackets in a pattern"),
 ])
 def test_a_file_a_folder_everything_and_a_pattern_can_be_saved(path, saved):
     assert create(path).resource == saved
@@ -42,16 +39,16 @@ def test_a_file_a_folder_everything_and_a_pattern_can_be_saved(path, saved):
 @pytest.mark.parametrize("path, reason", [
     pytest.param("bucket/../*", "'..' parts", id="a . or .. part"),
     pytest.param("bucket/study/", "end in '/'", id="an empty part or a trailing /"),
-    pytest.param("", "empty", id="nothing", marks=PATTERNS_REFUSED),
+    pytest.param("", "empty", id="nothing"),
     pytest.param(" bucket/a.txt", "start or end with a space", id="a space around the path"),
     pytest.param("bucket/a, b.txt", "a comma", id="a comma"),
     pytest.param("bucket/a[b.bin", "an unmatched bracket", id="an unmatched bracket"),
     pytest.param("bucket/a\tb.txt", "control characters", id="a control character"),
-    pytest.param("*/a.txt", "bucket is named in full", id="a star in the bucket", marks=PATTERNS_REFUSED),
-    pytest.param("bucket/a**b/x", "'**' is a whole part", id="a double star inside a name", marks=PATTERNS_REFUSED),
-    pytest.param("bucket/f/**", "ends in '/*'", id="a double star at the end", marks=PATTERNS_REFUSED),
-    pytest.param("bucket/f/.*", "regular expression", id="the old form of a folder", marks=PATTERNS_REFUSED),
-    pytest.param(".*", "regular expression", id="the old form of everything", marks=PATTERNS_REFUSED),
+    pytest.param("*/a.txt", "bucket is named in full", id="a star in the bucket"),
+    pytest.param("bucket/a**b/x", "'**' is a whole part", id="a double star inside a name"),
+    pytest.param("bucket/f/**", "ends in '/*'", id="a double star at the end"),
+    pytest.param("bucket/f/.*", "regular expression", id="the old form of a folder"),
+    pytest.param(".*", "regular expression", id="the old form of everything"),
 ])
 def test_anything_else_is_refused_with_the_reason(path, reason):
     refused = create(path)
@@ -72,12 +69,12 @@ def test_an_action_is_one_word_or_everything(action, ok):
 @pytest.mark.parametrize("path", [
     "bucket/a.txt", "bucket/f/*", "*", "bucket/scan (1).nii", "bucket/scan[1].nii", "bucket/f/scan[12]?.nii",
     "bucket/a\\b.txt", "bucket/a\\[b].txt",
-    pytest.param("bucket/f/*.nii", marks=PATTERNS_REFUSED),
-    pytest.param("bucket/f/**/*.nii", marks=PATTERNS_REFUSED),
-    pytest.param("s/sub-*/anat/*", marks=PATTERNS_REFUSED),
-    pytest.param("bucket/f/a[b]c[d]*", marks=PATTERNS_REFUSED),
-    pytest.param("bucket/f/(x)*", marks=PATTERNS_REFUSED),
-    pytest.param("bucket/f/a{b}*", marks=PATTERNS_REFUSED),
+    "bucket/f/*.nii",
+    "bucket/f/**/*.nii",
+    "s/sub-*/anat/*",
+    "bucket/f/a[b]c[d]*",
+    "bucket/f/(x)*",
+    "bucket/f/a{b}*",
 ])
 def test_every_path_that_can_be_saved_loads_back_unchanged(path):
     saved = create(path)

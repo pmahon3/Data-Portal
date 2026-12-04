@@ -26,7 +26,6 @@ from api.v0_1.endpoints import s3_endpoints as endpoint
 
 MODEL = Path(__file__).resolve().parents[1] / "core" / "services" / "policies" / "casbin" / "model.conf"
 USER, INSTANCE, BUCKET = uuid4(), uuid4(), "study"
-PATTERN_AS_PREFIX = pytest.mark.xfail(strict=True, reason="a pattern in a policy is read as a prefix up to its first '*'")
 GRANT = ("read", "study/patient-7/summary.csv")
 
 # What the bucket holds: folder path -> (subfolders, files)
@@ -92,7 +91,6 @@ def test_a_listing_above_a_file_shows_only_the_path_to_it(monkeypatch):
 # A pattern grant covers part of a folder: the files whose names it matches
 
 
-@PATTERN_AS_PREFIX
 def test_a_listing_under_an_ending_shows_only_the_files_it_matches(monkeypatch):
     monkeypatch.setitem(globals(), "GRANT", ("read", "study/patient-7/*.csv"))
     monkeypatch.setitem(globals(), "TREE", {"/patient-7/": ([], ["summary.csv", "scan.nii"])})

@@ -19,14 +19,6 @@ import pytest
 
 from policy_check import allowed, tree_allowed
 
-PATTERNS_REFUSED = pytest.mark.xfail(strict=True, reason="a pattern in a policy path is refused when saved")
-
-
-def refused(*values, **kwargs):
-    """A table row that needs patterns."""
-    return pytest.param(*values, **kwargs, marks=PATTERNS_REFUSED)
-
-
 POLICY_SHAPES = [
     pytest.param(["bucket/a.txt"], "bucket/a.txt", True, id="a file covers itself"),
     pytest.param(["bucket/f/*"], "bucket/f/a.txt", True, id="a folder covers what is inside"),
@@ -45,26 +37,26 @@ POLICY_SHAPES = [
 ]
 
 PATTERNS = [
-    refused(["bucket/f/*.nii"], "bucket/f/x.nii", True, id="an ending in a folder"),
+    pytest.param(["bucket/f/*.nii"], "bucket/f/x.nii", True, id="an ending in a folder"),
     pytest.param(["bucket/f/*.nii"], "bucket/f/a/x.nii", False, id="an ending, not in subfolders"),
     pytest.param(["bucket/f/*.nii"], "bucket/f/x.txt", False, id="another ending"),
     pytest.param(["bucket/f/*.nii"], "bucket/f/x.nii.gz", False, id="a longer name ending otherwise"),
     pytest.param(["bucket/f/*.nii"], "bucket/f/.x.nii", False, id="a star skips hidden files"),
-    refused(["bucket/f/**/*.nii"], "bucket/f/x.nii", True, id="any depth: directly in the folder"),
-    refused(["bucket/f/**/*.nii"], "bucket/f/a/x.nii", True, id="any depth: one folder down"),
-    refused(["bucket/f/**/*.nii"], "bucket/f/a/b/c/x.nii", True, id="any depth: three folders down"),
+    pytest.param(["bucket/f/**/*.nii"], "bucket/f/x.nii", True, id="any depth: directly in the folder"),
+    pytest.param(["bucket/f/**/*.nii"], "bucket/f/a/x.nii", True, id="any depth: one folder down"),
+    pytest.param(["bucket/f/**/*.nii"], "bucket/f/a/b/c/x.nii", True, id="any depth: three folders down"),
     pytest.param(["bucket/f/**/*.nii"], "bucket/f/a/b/x.txt", False, id="any depth: another ending"),
-    refused(["s/sub-*/anat/*"], "s/sub-01/anat/x.nii", True, id="a subfolder of every participant"),
+    pytest.param(["s/sub-*/anat/*"], "s/sub-01/anat/x.nii", True, id="a subfolder of every participant"),
     pytest.param(["s/sub-*/anat/*"], "s/sub-01/func/x.nii", False, id="another subfolder of a participant"),
     pytest.param(["s/sub-*/anat/*"], "s/sub-01/anat/a/x.nii", False, id="a star in the last part stays in it"),
-    refused(["bucket/*/s.txt"], "bucket/x/s.txt", True, id="a star as a whole folder"),
+    pytest.param(["bucket/*/s.txt"], "bucket/x/s.txt", True, id="a star as a whole folder"),
     pytest.param(["bucket/*/s.txt"], "bucket/x/y/s.txt", False, id="a star as one folder, not two"),
-    refused(["bucket/a*b.txt"], "bucket/aXYZb.txt", True, id="a star inside a name"),
-    refused(["bucket/study*"], "bucket/study-1.txt", True, id="a star ending a name"),
+    pytest.param(["bucket/a*b.txt"], "bucket/aXYZb.txt", True, id="a star inside a name"),
+    pytest.param(["bucket/study*"], "bucket/study-1.txt", True, id="a star ending a name"),
     pytest.param(["bucket/study*"], "bucket/study-secret/x.txt", False, id="a star stays in one folder"),
-    refused(["bucket/f/a?*.txt"], "bucket/f/a1.txt", True, id="a ? is one character"),
+    pytest.param(["bucket/f/a?*.txt"], "bucket/f/a1.txt", True, id="a ? is one character"),
     pytest.param(["bucket/f/a?*.txt"], "bucket/f/a.txt", False, id="a ? is not optional"),
-    refused(["bucket/f/scan[12]*"], "bucket/f/scan2.nii", True, id="brackets list characters"),
+    pytest.param(["bucket/f/scan[12]*"], "bucket/f/scan2.nii", True, id="brackets list characters"),
     pytest.param(["bucket/f/scan[12]*"], "bucket/f/scan3.nii", False, id="a character not listed"),
     pytest.param(["bucket/f/*.NII"], "bucket/f/x.nii", False, id="case in a pattern"),
     pytest.param(["bucket/f/*,x"], "bucket/f/a,x", False, id="a comma is refused, in a pattern too"),
@@ -92,13 +84,13 @@ REQUEST_PLACES = [
 # pattern, every folder inside the part before its first "*" can be opened; what is listed in it is
 # still checked file by file.
 FOLDERS_TO_PATTERNS = [
-    refused(["s/sub-*/anat/*"], "s/", True, id="the folder a pattern starts in"),
-    refused(["s/sub-*/anat/*"], "s/sub-01/", True, id="a folder matching a star"),
-    refused(["s/sub-*/anat/*"], "s/sub-01/anat/", True, id="the folder the matches are in"),
+    pytest.param(["s/sub-*/anat/*"], "s/", True, id="the folder a pattern starts in"),
+    pytest.param(["s/sub-*/anat/*"], "s/sub-01/", True, id="a folder matching a star"),
+    pytest.param(["s/sub-*/anat/*"], "s/sub-01/anat/", True, id="the folder the matches are in"),
     pytest.param(["s/sub-*/anat/*"], "s/derivatives/", False, id="a folder the pattern can't reach"),
     pytest.param(["s/sub-*/anat/*"], "other/", False, id="another bucket"),
-    refused(["bucket/f/*.nii"], "bucket/f/", True, id="the folder of an ending"),
-    refused(["bucket/f/**/*.nii"], "bucket/f/a/b/", True, id="a subfolder, at any depth"),
+    pytest.param(["bucket/f/*.nii"], "bucket/f/", True, id="the folder of an ending"),
+    pytest.param(["bucket/f/**/*.nii"], "bucket/f/a/b/", True, id="a subfolder, at any depth"),
     pytest.param(["bucket/f/*.nii"], "bucket/fx/", False, id="a folder whose name starts the same"),
 ]
 

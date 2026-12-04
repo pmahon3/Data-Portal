@@ -186,7 +186,7 @@ export default function PolicyManagement() {
             <input
               value={resource}
               onChange={e => setResource(e.target.value)}
-              placeholder="bucket/folder/* or bucket/path/file.txt"
+              placeholder="bucket/folder/*, bucket/path/file.txt or bucket/folder/*.nii"
             />
           </label>
 

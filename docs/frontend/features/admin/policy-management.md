@@ -12,9 +12,12 @@ resource.
 | Resource | Bucket, folder, subtree pattern, or exact file path. |
 | Action | `read`, `write`, `delete`, or `admin`. |
 
-Resource paths are literal: `bucket/path/file.txt` for one file, `bucket/folder/*` for a
-folder and everything in it, or `*` for everything. No character is a regular expression, so
-names with brackets or dots mean exactly what they say.
+Resource paths are `bucket/path/file.txt` for one file, `bucket/folder/*` for a folder and
+everything in it, `*` for everything, or a glob pattern: `bucket/folder/*.nii` for every `.nii`
+file in a folder, `bucket/folder/**/*.nii` at any depth, `study/sub-*/anat/*` for the same folder
+in every participant. In a pattern `?` is any one character and `[12]` one of those listed; a path
+without `*` means exactly what it says, brackets and dots included. `*` skips hidden files (names
+starting with `.`). A path with a comma or an unmatched bracket is refused.
 
 ## Page flow
 

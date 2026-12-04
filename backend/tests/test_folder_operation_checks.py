@@ -27,7 +27,6 @@ from api.v0_1.endpoints import s3_endpoints as endpoint
 
 MODEL = Path(__file__).resolve().parents[1] / "core" / "services" / "policies" / "casbin" / "model.conf"
 USER, INSTANCE, BUCKET = uuid4(), uuid4(), "bucket"
-PATTERN_AS_PREFIX = pytest.mark.xfail(strict=True, reason="a pattern in a policy is read as a prefix up to its first '*'")
 
 class PolicyManager:
     """The real Casbin model, with the user's policies held in memory."""
@@ -139,7 +138,6 @@ def test_delete_on_a_folder_deletes_everything_in_it(setup, monkeypatch):
 # A pattern grant covers part of a folder: the files whose names it matches
 
 
-@PATTERN_AS_PREFIX
 def test_delete_on_an_ending_does_not_delete_other_files_in_the_folder(setup, monkeypatch):
     agent, users, instances = setup
     monkeypatch.setattr(endpoint, "list_keys_under_prefix", lambda s3, bucket, prefix: ["del/one.nii", "del/notes.txt"])
@@ -149,7 +147,6 @@ def test_delete_on_an_ending_does_not_delete_other_files_in_the_folder(setup, mo
     assert "bucket/del/notes.txt" not in agent.deleted
 
 
-@PATTERN_AS_PREFIX
 def test_write_on_an_ending_does_not_allow_replacing_other_files_by_folder_upload(setup):
     agent, users, instances = setup
     policies = PolicyManager(("write", "bucket/over/*.nii"))

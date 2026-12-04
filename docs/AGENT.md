@@ -154,7 +154,7 @@ This codebase uses path-based authorization, and the exact path format matters.
 
 - Policies target storage resources as strings.
 - Resource strings may represent bucket roots, folders, or exact file keys.
-- Paths are literal: `bucket/path/file.txt` is one file, `bucket/folder/*` a folder and everything in it, `*` everything. Folders above a granted path can be browsed.
+- A policy path is `bucket/path/file.txt` (one file), `bucket/folder/*` (a folder and everything in it), `*` (everything) or a glob pattern (`bucket/folder/*.nii`, `bucket/folder/**/*.nii`, `study/sub-*/anat/*`). `model.conf` decides files and folders with Casbin's keyMatch and patterns with its globMatch; `CasbinPolicyManager.get_allowed_actions` applies the same rule through `covers()` in `core/utils/policy_paths.py`, so change both together. A path without `*` is compared exactly. Folders on the way to what a policy covers can be browsed. Requires `pycasbin` (pinned): the older `casbin` package reads `**` as `*`.
 - S3 write/delete presigned URL generation expects an exact `bucket/key` resource.
 - The DB-backed tree builds resource strings differently for folders and files:
   - folders use bucket + normalized full path
