@@ -3,8 +3,8 @@
 Saving and deciding policies the way the backend does, with policies held in memory
 
 A policy is saved through the create-policy endpoint with stand-in managers, so it goes through
-whatever checks a new policy gets. Requests are then decided by the policy manager's own checks:
-validate_policy (storage routes) and get_allowed_actions (the file tree). The policy manager is built
+whatever checks a new policy gets. Requests are then decided by the policy manager's own checks,
+validate_policy (storage routes) and get_allowed_actions (the file tree), which must agree. The policy manager is built
 by its own constructor from model.conf, with a stand-in for the MongoDB policy store. No database,
 Keycloak or storage needed.
 """
@@ -122,12 +122,20 @@ def manager(resources: list[str], action: str = "read") -> CasbinPolicyManager:
     return policy_manager
 
 
+def granted(*grants: tuple[str, str]) -> CasbinPolicyManager:
+    """The policy manager with (action, path) stored for USER as written, without the save check."""
+    policy_manager = new_manager()
+    for action, resource in grants:
+        policy_manager.enforcer.add_policy(str(USER), str(INSTANCE), resource, action)
+    return policy_manager
+
+
 def allowed(resources: list[str], request: str, action: str = "read", policy_action: str = "read") -> bool:
-    """Is `action` on `request` allowed by the storage routes' check, given these policies?"""
+    """Is `action` on `request` allowed, given these policies? The storage routes' check and the file
+    tree's must give the same answer."""
+    policy_manager = manager(resources, policy_action)
     policy = Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=request, action=action)
-    return manager(resources, policy_action).validate_policy(policy)
-
-
-def tree_allowed(resources: list[str], request: str, action: str = "read", policy_action: str = "read") -> bool:
-    """Is `action` on `request` allowed by the file tree's check, given these policies?"""
-    return action in manager(resources, policy_action).get_allowed_actions(USER, INSTANCE, request, [action])
+    by_routes = policy_manager.validate_policy(policy)
+    by_tree = action in policy_manager.get_allowed_actions(USER, INSTANCE, request, [action])
+    assert by_routes is by_tree, f"storage routes say {by_routes}, the file tree says {by_tree}"
+    return by_routes

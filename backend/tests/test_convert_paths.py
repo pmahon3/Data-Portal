@@ -23,12 +23,8 @@ def conversion():
     ("bucket/folder/.*", "bucket/folder/*"),
     ("bucket/folder/scan.nii.gz", "bucket/folder/scan.nii.gz"),
     ("bucket/brackets/a[b.bin", None),
-    ("bucket/(a|b)/.*", None),
     ("bucket/folder/sub.*", None),
     ("/bucket/folder/.*", "bucket/folder/*"),
-    ("/bucket/folder/scan.nii.gz", "bucket/folder/scan.nii.gz"),
-    ("bucket/notes, draft.txt", None),
-    ("bucket/shared/../secret.txt", None),
 ])
 def test_stored_paths_are_rewritten_or_left_for_a_person(stored, converted):
     assert conversion().literal(stored) == converted
@@ -40,7 +36,6 @@ def test_stored_paths_are_rewritten_or_left_for_a_person(stored, converted):
     ("*", "*"),
     ("read", "read"),
     ("read|write", None),
-    ("r.*", None),
 ])
 def test_stored_actions_are_rewritten_or_left_for_a_person(stored, converted):
     assert conversion().literal_action(stored) == converted

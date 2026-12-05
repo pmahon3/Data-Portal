@@ -14,16 +14,15 @@ Keycloak or storage needed.
 import asyncio
 import os
 from types import SimpleNamespace
-from uuid import uuid4
 
 import pytest
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:1/test")  # read at import, never used
 
 from api.v0_1.endpoints import s3_endpoints as endpoint
-from policy_check import new_manager
+from policy_check import INSTANCE, USER, granted
 
-USER, INSTANCE, BUCKET = uuid4(), uuid4(), "study"
+BUCKET = "study"
 GRANT = ("read", "study/patient-7/summary.csv")
 
 UNFILTERED_LISTING_BUG = pytest.mark.xfail(strict=True, reason="folder listings show files the user can't access")
@@ -33,18 +32,6 @@ TREE = {
     "/": (["/patient-7/", "/patient-8/"], ["protocol.pdf"]),
     "/patient-7/": ([], ["summary.csv", "identifiers-MRN-0047731.csv"]),
 }
-
-
-class PolicyManager:
-    """The application's enforcer, with the user's policies held in memory."""
-
-    def __init__(self, *policies):
-        self.enforcer = new_manager().enforcer
-        for action, resource in policies:
-            self.enforcer.add_policy(str(USER), str(INSTANCE), resource, action)
-
-    def validate_policy(self, policy):
-        return self.enforcer.enforce(str(policy.user_uuid), str(policy.instance_uuid), policy.resource, policy.action)
 
 
 class Session:
@@ -76,7 +63,7 @@ def listing(path, monkeypatch):
                                 get_instance_by_uuid=lambda uuid: SimpleNamespace(agent=None))
     query = SimpleNamespace(instance_name="qa", bucket=BUCKET)
     out = asyncio.run(endpoint.list_children(1, query, {"preferred_username": "alice"}, Session(path),
-                                             users, PolicyManager(GRANT), instances))
+                                             users, granted(GRANT), instances))
     return {f["full_path"] for f in out["folders"]}, {f["key"] for f in out["files"]}
 
 
