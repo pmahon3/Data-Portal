@@ -8,7 +8,7 @@ above it. A listing should show the files the user may read, and only the folder
 something they hold.
 
 Calls the endpoint directly with the application's enforcer and stand-ins for the database: no database,
-Keycloak or storage needed. Known-failing until the bug is fixed.
+Keycloak or storage needed.
 """
 
 import asyncio
@@ -20,8 +20,8 @@ import pytest
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:1/test")  # read at import, never used
 
-from api.v0_1.endpoints import s3_endpoints as endpoint  # noqa: E402
-from policy_check import new_manager  # noqa: E402
+from api.v0_1.endpoints import s3_endpoints as endpoint
+from policy_check import new_manager
 
 USER, INSTANCE, BUCKET = uuid4(), uuid4(), "study"
 GRANT = ("read", "study/patient-7/summary.csv")
