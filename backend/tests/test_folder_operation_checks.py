@@ -126,6 +126,16 @@ def test_delete_on_a_folder_deletes_everything_in_it(setup, monkeypatch):
     assert sorted(agent.deleted) == ["bucket/del/one.nii", "bucket/del/two.nii"]
 
 
+def test_write_on_a_folder_allows_replacing_its_files_by_folder_upload(setup):
+    agent, users, instances = setup
+    policies = granted(("write", "bucket/over/*"))
+    payload = endpoint.FolderUploadInitIn(instance_name="qa", bucket=BUCKET, parent_id=1, on_conflict="replace",
+                                          files=[{"relative_path": "theirs.csv"}, {"relative_path": "sub/other.csv"}])
+    session = Session("/over/", existing_keys=["over/theirs.csv", "over/sub/other.csv"])
+    asyncio.run(endpoint.folder_upload_init(payload, {"preferred_username": "alice"}, session, users, policies, instances))
+    assert sorted(agent.write_links) == ["bucket/over/sub/other.csv", "bucket/over/theirs.csv"]
+
+
 # A pattern grant covers part of a folder: the files whose names it matches
 
 

@@ -39,3 +39,33 @@ def test_stored_paths_are_rewritten_or_left_for_a_person(stored, converted):
 ])
 def test_stored_actions_are_rewritten_or_left_for_a_person(stored, converted):
     assert conversion().literal_action(stored) == converted
+
+
+class Rules:
+    """Stands in for the MongoDB collection of stored policies."""
+
+    def __init__(self, *paths):
+        self.rows = [{"_id": number, "ptype": "p", "v0": "user", "v1": "instance", "v2": path, "v3": "read"}
+                     for number, path in enumerate(paths)]
+
+    def find(self, query):
+        return [dict(row) for row in self.rows if row["ptype"] == query["ptype"]]
+
+    def update_one(self, query, change):
+        self.rows[query["_id"]].update(change["$set"])
+
+    def paths(self):
+        return [row["v2"] for row in self.rows]
+
+
+@NO_CONVERSION
+@pytest.mark.parametrize("apply, stored_after", [
+    pytest.param(False, ["bucket/f/.*", "bucket/a.txt", "bucket/f/sub.*"], id="a report changes nothing"),
+    pytest.param(True, ["bucket/f/*", "bucket/a.txt", "bucket/f/sub.*"], id="applying rewrites what it can"),
+])
+def test_the_conversion_rewrites_stored_policies_only_when_applying(apply, stored_after, monkeypatch, capsys):
+    rules = Rules("bucket/f/.*", "bucket/a.txt", "bucket/f/sub.*")
+    monkeypatch.setattr(conversion(), "get_mongo_database", lambda: {"casbin_rule": rules})
+    assert conversion().main(apply) == 1, "one path is left for a person, so the run reports it"
+    assert rules.paths() == stored_after
+    assert "review by hand: user user instance instance path 'bucket/f/sub.*'" in capsys.readouterr().out

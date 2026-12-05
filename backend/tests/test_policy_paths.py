@@ -40,6 +40,7 @@ SAVED = [
 
 REFUSED = [
     regex("bucket/../*", "'..' parts", id="a .. part"),
+    regex("bucket/./a.txt", "'..' parts", id="a . part"),
     regex("bucket/study/", "end in '/'", id="an empty part or a trailing /"),
     regex("", "empty", id="nothing"),
     regex(" bucket/a.txt", "start or end with a space", id="a space around the path"),
