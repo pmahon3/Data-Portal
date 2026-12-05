@@ -14,7 +14,6 @@ no database, Keycloak or storage needed.
 import asyncio
 import os
 from types import SimpleNamespace
-from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -22,20 +21,9 @@ from fastapi import HTTPException
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:1/test")  # read at import, never used
 
 from api.v0_1.endpoints import s3_endpoints as endpoint
-from policy_check import new_manager
+from policy_check import INSTANCE, USER, granted
 
-USER, INSTANCE, BUCKET = uuid4(), uuid4(), "bucket"
-
-class PolicyManager:
-    """The application's enforcer, with the user's policies held in memory."""
-
-    def __init__(self, *policies):
-        self.enforcer = new_manager().enforcer
-        for action, resource in policies:
-            self.enforcer.add_policy(str(USER), str(INSTANCE), resource, action)
-
-    def validate_policy(self, policy):
-        return self.enforcer.enforce(str(policy.user_uuid), str(policy.instance_uuid), policy.resource, policy.action)
+BUCKET = "bucket"
 
 
 class Agent:
@@ -109,7 +97,7 @@ def refused(call) -> bool:
 def test_delete_on_one_file_does_not_delete_its_folder(setup, monkeypatch):
     agent, users, instances = setup
     monkeypatch.setattr(endpoint, "list_keys_under_prefix", lambda s3, bucket, prefix: ["del/one.nii", "del/two.nii"])
-    policies = PolicyManager(("delete", "bucket/del/one.nii"))
+    policies = granted(("delete", "bucket/del/one.nii"))
     call = endpoint.delete_folder(1, "qa", BUCKET, {"preferred_username": "alice"}, Session("/del/"), users, policies, instances)
     assert refused(call) or agent.deleted == ["bucket/del/one.nii"]
     assert "bucket/del/two.nii" not in agent.deleted
@@ -117,7 +105,7 @@ def test_delete_on_one_file_does_not_delete_its_folder(setup, monkeypatch):
 
 def test_write_on_one_file_does_not_allow_replacing_others_by_folder_upload(setup):
     agent, users, instances = setup
-    policies = PolicyManager(("write", "bucket/over/mine.csv"))
+    policies = granted(("write", "bucket/over/mine.csv"))
     payload = endpoint.FolderUploadInitIn(instance_name="qa", bucket=BUCKET, parent_id=1, on_conflict="replace",
                                           files=[{"relative_path": "theirs.csv"}, {"relative_path": "sub/other.csv"}])
     session = Session("/over/", existing_keys=["over/theirs.csv", "over/sub/other.csv"])
@@ -126,12 +114,22 @@ def test_write_on_one_file_does_not_allow_replacing_others_by_folder_upload(setu
 
 
 def test_delete_on_a_folder_deletes_everything_in_it(setup, monkeypatch):
+    """Already true today, and must stay true."""
     agent, users, instances = setup
     monkeypatch.setattr(endpoint, "list_keys_under_prefix", lambda s3, bucket, prefix: ["del/one.nii", "del/two.nii"])
-    policies = PolicyManager(("delete", "bucket/del/*"))
+    policies = granted(("delete", "bucket/del/*"))
     asyncio.run(endpoint.delete_folder(1, "qa", BUCKET, {"preferred_username": "alice"}, Session("/del/"), users, policies, instances))
     assert sorted(agent.deleted) == ["bucket/del/one.nii", "bucket/del/two.nii"]
 
+
+def test_write_on_a_folder_allows_replacing_its_files_by_folder_upload(setup):
+    agent, users, instances = setup
+    policies = granted(("write", "bucket/over/*"))
+    payload = endpoint.FolderUploadInitIn(instance_name="qa", bucket=BUCKET, parent_id=1, on_conflict="replace",
+                                          files=[{"relative_path": "theirs.csv"}, {"relative_path": "sub/other.csv"}])
+    session = Session("/over/", existing_keys=["over/theirs.csv", "over/sub/other.csv"])
+    asyncio.run(endpoint.folder_upload_init(payload, {"preferred_username": "alice"}, session, users, policies, instances))
+    assert sorted(agent.write_links) == ["bucket/over/sub/other.csv", "bucket/over/theirs.csv"]
 
 # A pattern grant covers part of a folder: the files whose names it matches
 
@@ -139,7 +137,7 @@ def test_delete_on_a_folder_deletes_everything_in_it(setup, monkeypatch):
 def test_delete_on_an_ending_does_not_delete_other_files_in_the_folder(setup, monkeypatch):
     agent, users, instances = setup
     monkeypatch.setattr(endpoint, "list_keys_under_prefix", lambda s3, bucket, prefix: ["del/one.nii", "del/notes.txt"])
-    policies = PolicyManager(("delete", "bucket/del/*.nii"))
+    policies = granted(("delete", "bucket/del/*.nii"))
     call = endpoint.delete_folder(1, "qa", BUCKET, {"preferred_username": "alice"}, Session("/del/"), users, policies, instances)
     assert refused(call) or agent.deleted == ["bucket/del/one.nii"]
     assert "bucket/del/notes.txt" not in agent.deleted
@@ -147,7 +145,7 @@ def test_delete_on_an_ending_does_not_delete_other_files_in_the_folder(setup, mo
 
 def test_write_on_an_ending_does_not_allow_replacing_other_files_by_folder_upload(setup):
     agent, users, instances = setup
-    policies = PolicyManager(("write", "bucket/over/*.nii"))
+    policies = granted(("write", "bucket/over/*.nii"))
     payload = endpoint.FolderUploadInitIn(instance_name="qa", bucket=BUCKET, parent_id=1, on_conflict="replace",
                                           files=[{"relative_path": "scan.nii"}, {"relative_path": "theirs.csv"}])
     session = Session("/over/", existing_keys=["over/scan.nii", "over/theirs.csv"])
