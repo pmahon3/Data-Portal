@@ -151,6 +151,10 @@ def covers(request: str, policy: str) -> bool:
         return False
     if not folder:
         return matches(policy)(request)
+    # A glob only says whether a whole path matches, so on its own it refuses the folders on the way to
+    # the files it grants: "b/sub-01" doesn't match "b/sub-*/anat*.txt", yet "b/sub-01/anat1.txt" does.
+    # wcmatch has no partial match (minimatch's "partial" in JavaScript). A folder leads to the pattern's
+    # files when it matches the pattern cut short at some depth: here "b/sub-*".
     parts = policy.split("/")
     return any(matches("/".join(parts[:depth]))(request[:-1]) for depth in range(1, len(parts)))
 
