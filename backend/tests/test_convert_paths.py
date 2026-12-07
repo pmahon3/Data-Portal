@@ -9,9 +9,6 @@ were already literal, and leaves anything else for a person.
 import pytest
 
 
-RUN_AGAIN = pytest.mark.xfail(strict=True, reason="a second run leaves the paths the first rewrote for a person")
-
-
 def conversion():
     """The conversion module, imported when a test runs."""
     from core.services.policies import convert_paths
@@ -25,8 +22,8 @@ def conversion():
     ("bucket/brackets/a[b.bin", None),
     ("bucket/folder/sub.*", None),
     ("/bucket/folder/.*", "bucket/folder/*"),
-    pytest.param("*", "*", marks=RUN_AGAIN),
-    pytest.param("bucket/folder/*", "bucket/folder/*", marks=RUN_AGAIN),
+    ("*", "*"),
+    ("bucket/folder/*", "bucket/folder/*"),
 ])
 def test_stored_paths_are_rewritten_or_left_for_a_person(stored, converted):
     assert conversion().literal(stored) == converted
@@ -78,7 +75,6 @@ def test_the_conversion_succeeds_when_nothing_is_left_for_a_person(monkeypatch):
     assert conversion().main(True) == 0
 
 
-@RUN_AGAIN
 def test_a_second_run_leaves_what_the_first_rewrote(monkeypatch):
     rules = Rules(STORED[0], STORED[1])
     monkeypatch.setattr(conversion(), "get_mongo_database", lambda: {"casbin_rule": rules})
