@@ -22,6 +22,10 @@ import pytest
 from core.services.policies.models import Policy
 from policy_check import INSTANCE, USER, allowed, manager
 
+GLOB = pytest.mark.xfail(
+    strict=True, reason="the glob matcher reads a doubled slash as one, and braces as alternatives"
+)
+
 POLICY_SHAPES = [
     pytest.param(["bucket/a.txt"], "bucket/a.txt", True, id="a file covers itself"),
     pytest.param(["bucket/f/*"], "bucket/f/a.txt", True, id="a folder covers what is inside"),
@@ -47,6 +51,10 @@ PATTERNS = [
     pytest.param(["bucket/f/a?*.txt"], "bucket/f/a1.txt", True, id="a ? is one character"),
     pytest.param(["bucket/f/scan[12]*"], "bucket/f/scan2.nii", True, id="brackets list characters"),
     pytest.param(["bucket/f/scan[12]*"], "bucket/f/scan3.nii", False, id="a character not listed"),
+    pytest.param(["bucket/f/*.nii"], "bucket//f/x.nii", False, id="a doubled slash names another path", marks=GLOB),
+    pytest.param(["bucket/f/*.nii"], "bucket/f//x.nii", False, id="a doubled slash in the folder", marks=GLOB),
+    pytest.param(["bucket/f/x{1..3}*.nii"], "bucket/f/x1a.nii", False, id="braces are not alternatives", marks=GLOB),
+    pytest.param(["bucket/f/x{1..3}*.nii"], "bucket/f/x{1..3}a.nii", True, id="braces mean themselves", marks=GLOB),
 ]
 
 REQUEST_PLACES = [
