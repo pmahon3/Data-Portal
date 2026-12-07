@@ -2,9 +2,10 @@
 A policy path is a file ("bucket/path/file.txt"), a folder and everything in it ("bucket/folder/*"),
 everything on the storage instance ("*"), or a glob pattern: any other path with a "*"
 ("bucket/folder/*.nii", "bucket/folder/**/*.nii", "study/sub-*/anat/*"). covers() says what a policy
-path covers, for model.conf and the file tree alike: Casbin's keyMatch decides a file or folder and its
-globMatch a pattern; in a pattern "*" is any run of characters in one name, "**" any number of
-folders, "?" one character and "[...]" one of the characters listed. The save checks keep every other
+path covers, for model.conf and the file tree alike: a file or folder is compared as text, and a pattern
+is matched by wcmatch; in a pattern "*" is any run of characters in one name except a leading ".",
+"**" any number of folders, "?" one character and "[...]" one of the characters listed. Nothing else
+is special: "{a,b}" means those characters. The save checks keep every other
 kind of path out of the policy store, and keep requests that could climb out of a folder out of
 decisions.
 
@@ -13,7 +14,9 @@ Requirements: AC-1, AC-5, AC-6 (docs/requirements/access-control.md).
 
 from __future__ import annotations
 
-from casbin.util.builtin_operators import glob_match, key_match
+from functools import lru_cache
+
+from wcmatch import glob
 
 
 class InvalidPolicyPathError(ValueError):
@@ -113,6 +116,15 @@ def is_pattern(policy: str) -> bool:
     return policy != ALL and ALL in policy.removesuffix("/" + ALL)
 
 
+@lru_cache(maxsize=None)
+def matches(pattern: str):
+    """
+    Return the compiled matcher for a pattern, compiled once per process: "**" is any number of
+    folders, and letter case counts whatever the platform.
+    """
+    return glob.compile(pattern, flags=glob.GLOBSTAR | glob.CASE).match
+
+
 def covers(request: str, policy: str) -> bool:
     """
     Return whether a policy path covers any path a request names: a file request ("bucket/a.txt") names
@@ -120,19 +132,27 @@ def covers(request: str, policy: str) -> bool:
     allowed exactly when it leads to something the policy covers. model.conf calls this for every
     decision, and the file tree for the user's own policies.
 
-    Casbin's keyMatch decides a file or folder policy and its globMatch a pattern. A folder leads to a
-    pattern's files when it matches the pattern cut short of its last part, at any depth.
+    A file policy covers the path it names and a folder policy ("bucket/folder/*") every path that starts
+    with the folder. A folder leads to a pattern's files when it matches the pattern cut short of its
+    last part, at any depth. A request with an empty part ("bucket//a.nii") matches no pattern.
 
     Example: ("b/f/x.nii", "b/f/*.nii") -> True; ("b/f/x.txt", "b/f/*.nii") -> False
     Example: ("b/sub-01/anat/", "b/sub-*/anat/*") -> True; ("b/sub-01/func/", "b/sub-*/anat/*") -> False
     """
     folder = request.endswith("/")
     if not is_pattern(policy):
-        return key_match(request, policy) or (folder and key_match(policy, request + ALL))
+        if policy.endswith(ALL):
+            granted = request.startswith(policy.removesuffix(ALL))
+        else:
+            granted = request == policy
+        # A folder on the way to what the policy names
+        return granted or (folder and policy.startswith(request))
+    if "//" in request:
+        return False
     if not folder:
-        return glob_match(request, policy)
+        return matches(policy)(request)
     parts = policy.split("/")
-    return any(glob_match(request[:-1], "/".join(parts[:depth])) for depth in range(1, len(parts)))
+    return any(matches("/".join(parts[:depth]))(request[:-1]) for depth in range(1, len(parts)))
 
 
 def is_safe_request_path(path: str) -> bool:
