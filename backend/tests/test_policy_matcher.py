@@ -56,6 +56,10 @@ PATTERNS = [
     regex(["bucket/f/a?*.txt"], "bucket/f/a1.txt", True, id="a ? is one character"),
     pytest.param(["bucket/f/scan[12]*"], "bucket/f/scan2.nii", True, id="brackets list characters"),
     regex(["bucket/f/scan[12]*"], "bucket/f/scan3.nii", False, id="a character not listed"),
+    pytest.param(["bucket/f/*.nii"], "bucket//f/x.nii", False, id="a doubled slash names another path"),
+    pytest.param(["bucket/f/*.nii"], "bucket/f//x.nii", False, id="a doubled slash in the folder"),
+    pytest.param(["bucket/f/x{1..3}*.nii"], "bucket/f/x1a.nii", False, id="braces are not alternatives"),
+    regex(["bucket/f/x{1..3}*.nii"], "bucket/f/x{1..3}a.nii", True, id="braces mean themselves"),
 ]
 
 REQUEST_PLACES = [
