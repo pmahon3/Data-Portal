@@ -140,21 +140,27 @@ def covers(request: str, policy: str) -> bool:
     Example: ("b/sub-01/anat/", "b/sub-*/anat/*") -> True; ("b/sub-01/func/", "b/sub-*/anat/*") -> False
     """
     folder = request.endswith("/")
+
+    # 1. A file or folder policy, compared as text
     if not is_pattern(policy):
         if policy.endswith(ALL):
             granted = request.startswith(policy.removesuffix(ALL))
         else:
             granted = request == policy
-        # A folder on the way to what the policy names
+        # A folder request is also allowed on the way to what the policy names
         return granted or (folder and policy.startswith(request))
+
+    # A request with an empty part names another object, which no pattern covers
     if "//" in request:
         return False
+
+    # 2. A file request against a pattern
     if not folder:
         return matches(policy)(request)
-    # A glob only says whether a whole path matches, so on its own it refuses the folders on the way to
-    # the files it grants: "b/sub-01" doesn't match "b/sub-*/anat*.txt", yet "b/sub-01/anat1.txt" does.
-    # wcmatch has no partial match (minimatch's "partial" in JavaScript). A folder leads to the pattern's
-    # files when it matches the pattern cut short at some depth: here "b/sub-*".
+
+    # 3. A folder request against a pattern: a glob matches whole paths only, so "b/sub-01" doesn't
+    # match "b/sub-*/anat*.txt" though "b/sub-01/anat1.txt" does. The folder leads to the pattern's
+    # files when it matches the pattern cut short at some depth ("b/sub-*").
     parts = policy.split("/")
     return any(matches("/".join(parts[:depth]))(request[:-1]) for depth in range(1, len(parts)))
 
