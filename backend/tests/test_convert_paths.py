@@ -25,6 +25,8 @@ def conversion():
     ("bucket/brackets/a[b.bin", None),
     ("bucket/folder/sub.*", None),
     ("/bucket/folder/.*", "bucket/folder/*"),
+    ("*", "*"),
+    ("bucket/folder/*", "bucket/folder/*"),
 ])
 def test_stored_paths_are_rewritten_or_left_for_a_person(stored, converted):
     assert conversion().literal(stored) == converted
@@ -78,3 +80,13 @@ def test_the_conversion_rewrites_stored_policies_only_when_applying(apply, store
 def test_the_conversion_succeeds_when_nothing_is_left_for_a_person(monkeypatch):
     monkeypatch.setattr(conversion(), "get_mongo_database", lambda: {"casbin_rule": Rules(STORED[0], STORED[1])})
     assert conversion().main(True) == 0
+
+
+@NO_CONVERSION
+def test_a_second_run_leaves_what_the_first_rewrote(monkeypatch):
+    rules = Rules(STORED[0], STORED[1])
+    monkeypatch.setattr(conversion(), "get_mongo_database", lambda: {"casbin_rule": rules})
+    conversion().main(True)
+    rewritten = rules.stored()
+    assert conversion().main(True) == 0, "a rewritten path is not left for a person the second time"
+    assert rules.stored() == rewritten
