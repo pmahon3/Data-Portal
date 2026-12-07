@@ -141,31 +141,34 @@ def covers(request: str, policy: str) -> bool:
     """
     folder = request.endswith("/")
 
-    # 1. A file or folder policy, compared as text
+    # 1. A file or folder policy ("bucket/f/x.nii", "bucket/f/*", "*"), compared as text
     if not is_pattern(policy):
+        # A folder ("bucket/f/*") or everything ("*"): the "*" marks everything below, so the policy
+        # covers any request that starts with what comes before it, at any depth
         if policy.endswith(ALL):
-            # A folder ("bucket/f/*") or everything ("*"): the "*" marks everything below, so the policy
-            # covers any request that starts with what comes before it, at any depth
             granted = request.startswith(policy.removesuffix(ALL))
+        # A file ("bucket/f/x.nii"): the policy covers that file only
         else:
-            # A file ("bucket/f/x.nii"): the policy covers that file only
             granted = request == policy
-        # A folder request is also allowed on the way to what the policy names: "bucket/" and "bucket/f/"
-        # lead to "bucket/f/x.nii"
+        # Allowed if covered, or if the request is a folder on the way to what the policy names
+        # ("bucket/" and "bucket/f/" lead to "bucket/f/x.nii")
         return granted or (folder and policy.startswith(request))
 
-    # A request with an empty part names another object, which no pattern covers
+    # A request with an empty part ("bucket//f/x.nii") names another object, which no pattern covers
     if "//" in request:
+        # Not covered
         return False
 
-    # 2. A file request against a pattern
+    # 2. A file request against a pattern ("bucket/f/*.nii")
     if not folder:
+        # Covered if the whole path matches the pattern
         return matches(policy)(request)
 
     # 3. A folder request against a pattern: a glob matches whole paths only, so "b/sub-01" doesn't
-    # match "b/sub-*/anat*.txt" though "b/sub-01/anat1.txt" does. The folder leads to the pattern's
-    # files when it matches the pattern cut short at some depth ("b/sub-*").
+    # match "b/sub-*/anat*.txt" though "b/sub-01/anat1.txt" does
     parts = policy.split("/")
+    # Allowed if the folder matches the pattern cut short at some depth ("b", then "b/sub-*"): files
+    # below it could then match
     return any(matches("/".join(parts[:depth]))(request[:-1]) for depth in range(1, len(parts)))
 
 
