@@ -18,7 +18,7 @@ job "frontend-application" {
         image      = "registry.rcg.sfu.ca/rcg/inn-data-portal/frontend:latest"
         auth {
       		username       = "INN-Data-Portal"
-      		password       = "glpat-9VJ09YDZr0vTCZ-I0h4U7G86MQp1OjEzbgk.01.0z1li8v46"    # has read_registry scope
+      		password       = "removed"    # has read_registry scope
       		server_address = "https://registry.rcg.sfu.ca"
     			}
         force_pull = true
