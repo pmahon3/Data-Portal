@@ -144,10 +144,14 @@ def covers(request: str, policy: str) -> bool:
     # 1. A file or folder policy, compared as text
     if not is_pattern(policy):
         if policy.endswith(ALL):
+            # A folder ("bucket/f/*") or everything ("*"): the "*" marks everything below, so the policy
+            # covers any request that starts with what comes before it, at any depth
             granted = request.startswith(policy.removesuffix(ALL))
         else:
+            # A file ("bucket/f/x.nii"): the policy covers that file only
             granted = request == policy
-        # A folder request is also allowed on the way to what the policy names
+        # A folder request is also allowed on the way to what the policy names: "bucket/" and "bucket/f/"
+        # lead to "bucket/f/x.nii"
         return granted or (folder and policy.startswith(request))
 
     # A request with an empty part names another object, which no pattern covers
