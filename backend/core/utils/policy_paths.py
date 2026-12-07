@@ -15,6 +15,15 @@ from __future__ import annotations
 
 from casbin.util.builtin_operators import glob_match, key_match
 
+
+class InvalidPolicyPathError(ValueError):
+    """Raised when a policy path is not one that can be saved."""
+
+
+class InvalidPolicyActionError(ValueError):
+    """Raised when a policy action is not one word or "*"."""
+
+
 ALL = "*"
 ANY_DEPTH = "**"
 
@@ -48,33 +57,40 @@ SHAPE = (
 
 def saved_policy_path(path: str) -> str:
     """
-    Return the path to store for a new policy. Raises ValueError, with the reason, for any other path.
+    Return the path to store for a new policy. Raises InvalidPolicyPathError, with the reason, for
+    any other path.
 
-    Example: "/bucket/study/*" -> "bucket/study/*"; "bucket/study/.*" -> ValueError
+    Example: "/bucket/study/*" -> "bucket/study/*"; "bucket/study/.*" -> InvalidPolicyPathError
     """
     if path != path.strip():
-        raise ValueError(f"{SHAPE} It can't start or end with a space.")
+        raise InvalidPolicyPathError(f"{SHAPE} It can't start or end with a space.")
     # Requests are checked against "bucket/key", so a leading "/" would match nothing
     path = path.lstrip("/")
     if not path:
-        raise ValueError(f"{SHAPE} It's empty.")
+        raise InvalidPolicyPathError(f"{SHAPE} It's empty.")
     if path == ALL:
         return path
     parts = path.split("/")
     # The form the policy form used to suggest: as a pattern it would cover only hidden files
     if ".*" in parts:
-        raise ValueError(f"{SHAPE} '.*' is a regular expression; write a folder as 'folder/*' and everything as '*'.")
+        raise InvalidPolicyPathError(
+            f"{SHAPE} '.*' is a regular expression; write a folder as 'folder/*' and everything as '*'."
+        )
     if ALL in parts[0]:
-        raise ValueError(f"{SHAPE} The bucket is named in full; '*' on its own covers every bucket.")
+        raise InvalidPolicyPathError(
+            f"{SHAPE} The bucket is named in full; '*' on its own covers every bucket."
+        )
     for part in parts:
         if part in ("", ".", ".."):
-            raise ValueError(f"{SHAPE} It can't contain empty, '.' or '..' parts, or end in '/'.")
+            raise InvalidPolicyPathError(f"{SHAPE} It can't contain empty, '.' or '..' parts, or end in '/'.")
         if ANY_DEPTH in part and part != ANY_DEPTH:
-            raise ValueError(f"{SHAPE} '**' is a whole part of the path, as in 'folder/**/*.nii'.")
+            raise InvalidPolicyPathError(
+                f"{SHAPE} '**' is a whole part of the path, as in 'folder/**/*.nii'."
+            )
     if parts[-1] == ANY_DEPTH:
-        raise ValueError(f"{SHAPE} A folder and everything in it ends in '/*', not '/**'.")
+        raise InvalidPolicyPathError(f"{SHAPE} A folder and everything in it ends in '/*', not '/**'.")
     if "," in path or not has_matched_brackets(path) or any(ord(character) < 32 for character in path):
-        raise ValueError(
+        raise InvalidPolicyPathError(
             f"{SHAPE} It can't contain a comma, an unmatched bracket or control characters; "
             "a file named that way can be granted through its folder."
         )
@@ -85,7 +101,7 @@ def saved_policy_action(action: str) -> str:
     """Return the action to store for a new policy: one lower-case word, or "*" for every action."""
     if action == ALL or (action.isalpha() and action.islower()):
         return action
-    raise ValueError("A policy's action is one word (e.g. 'read'), or * for every action.")
+    raise InvalidPolicyActionError("A policy's action is one word (e.g. 'read'), or * for every action.")
 
 
 def is_pattern(policy: str) -> bool:

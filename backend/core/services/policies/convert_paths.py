@@ -16,7 +16,9 @@ to rewrite by hand, a glob pattern saved since included: it can't be told from a
 import sys
 
 from core.db import get_mongo_database
-from core.utils.policy_paths import saved_policy_action, saved_policy_path
+from core.utils.policy_paths import (
+    InvalidPolicyActionError, InvalidPolicyPathError, saved_policy_action, saved_policy_path
+)
 
 PATTERN_CHARACTERS = set("*+?[](){}|^$\\")
 
@@ -39,7 +41,7 @@ def literal(path: str) -> str | None:
     try:
         # A converted path must be one a new policy could be saved with
         return saved_policy_path(stem + wildcard)
-    except ValueError:
+    except InvalidPolicyPathError:
         return None
 
 
@@ -52,7 +54,7 @@ def literal_action(action: str) -> str | None:
         return "*"
     try:
         return saved_policy_action(action)
-    except ValueError:
+    except InvalidPolicyActionError:
         return None
 
 

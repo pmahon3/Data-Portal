@@ -10,8 +10,6 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-
-from core.utils.policy_paths import saved_policy_action, saved_policy_path
 from fastapi.responses import JSONResponse
 
 from api.v0_1.common.auth_dependencies import get_current_user, is_user_admin, require_admin, require_admin_or_manager
@@ -22,6 +20,9 @@ from core.services.policies import CasbinPolicyManager
 from core.services.policies import Policy
 from core.services.projects import AbstractProjectManager
 from core.services.users import AbstractUserManager
+from core.utils.policy_paths import (
+    InvalidPolicyActionError, InvalidPolicyPathError, saved_policy_action, saved_policy_path
+)
 from api.v0_1.common.models import (
     GetPolicyResponse, AddPolicyResponse, AddPolicyRequest,
     RemovePolicyRequest, RemovePolicyResponse
@@ -183,8 +184,12 @@ async def create_policy(
     try:
         new_policy.resource = saved_policy_path(new_policy.resource)
         new_policy.action = saved_policy_action(new_policy.action)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except InvalidPolicyPathError as e:
+        logger.error(f"Invalid policy path {new_policy.resource!r} for user '{new_policy.username}': {e}")
+        raise HTTPException(status_code=400, detail=str(e))
+    except InvalidPolicyActionError as e:
+        logger.error(f"Invalid policy action {new_policy.action!r} for user '{new_policy.username}': {e}")
+        raise HTTPException(status_code=400, detail=str(e))
 
     # Get user and instance UUIDs
     try:
