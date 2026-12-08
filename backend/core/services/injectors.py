@@ -6,7 +6,7 @@ from keycloak.keycloak_admin import KeycloakAdmin
 from keycloak.openid_connection import KeycloakOpenIDConnection
 
 from core.services.instances import AbstractInstanceManager
-from core.services.policies import CasbinPolicyManager
+from core.services.policies import PolicyManager
 from core.services.projects import AbstractProjectManager
 from core.services.users import AbstractUserManager
 from core.utils.encryption import get_secret_encryption_key
@@ -108,7 +108,7 @@ def get_project_manager() -> AbstractProjectManager:
     return _project_manager
 
 
-def get_policy_manager() -> CasbinPolicyManager:
+def get_policy_manager() -> PolicyManager:
     """
     Returns the policy manager instance, creating it lazily on first access.
     Loads all user policies from the policy store on initialization.
@@ -116,13 +116,13 @@ def get_policy_manager() -> CasbinPolicyManager:
     global _policy_manager
     if _policy_manager is None:
         # Lazy import to avoid circular dependencies
-        from core.services.policies.casbin import CasbinPolicyManager
+        from core.services.policies import PolicyManager
 
         logger.info("Initializing policy manager...")
 
         # Initialize policy manager with all user UUIDs to load policies from disk
-        _policy_manager = CasbinPolicyManager()
-        logger.info("CasbinPolicyManager instance created successfully")
+        _policy_manager = PolicyManager()
+        logger.info("PolicyManager instance created successfully")
 
     return _policy_manager
 

@@ -195,7 +195,7 @@ Note: Agreement functionality is currently defined but not yet implemented.
 
 ```mermaid
 classDiagram
-    class CasbinPolicyManager {
+    class PolicyManager {
         -enforcer: CountingEnforcer
         -_actions: list
         -_indexes: per user and instance
@@ -247,11 +247,11 @@ classDiagram
         <<external casbin-pymongo-adapter>>
     }
 
-    CasbinPolicyManager o-- CountingEnforcer : loads and saves policies with
+    PolicyManager o-- CountingEnforcer : loads and saves policies with
     CountingEnforcer --|> Enforcer
-    CasbinPolicyManager o-- PolicyIndex : decides with, one per user and instance
+    PolicyManager o-- PolicyIndex : decides with, one per user and instance
     Enforcer o-- MongoAdapter : persists through
-    CasbinPolicyManager ..> Policy : manages
+    PolicyManager ..> Policy : manages
     Agreement *-- Policy : contains
 ```
 

@@ -16,7 +16,7 @@ from api.v0_1.common.auth_dependencies import get_current_user, is_user_admin, r
 from api.v0_1.startup import init_db_roots
 from core.services.injectors import get_user_manager, get_policy_manager, get_instance_manager, get_project_manager
 from core.services.instances import AbstractInstanceManager
-from core.services.policies import CasbinPolicyManager
+from core.services.policies import PolicyManager
 from core.services.policies import Policy
 from core.services.projects import AbstractProjectManager
 from core.services.users import AbstractUserManager
@@ -41,7 +41,7 @@ logger = logging.getLogger("api.endpoints")
 )
 async def get_my_policies(
     current_user: dict = Depends(get_current_user),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> GetPolicyResponse:
     """
@@ -72,7 +72,7 @@ async def get_my_policies(
 async def get_policies(
     policy_filter: Policy = Depends(),
     current_user: dict = Depends(require_admin_or_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     project_manager: AbstractProjectManager = Depends(get_project_manager),
     user_manager: AbstractUserManager = Depends(get_user_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
@@ -161,7 +161,7 @@ async def create_policy(
     current_user: dict = Depends(require_admin_or_manager),
     user_manager: AbstractUserManager = Depends(get_user_manager),
     project_manager: AbstractProjectManager = Depends(get_project_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> AddPolicyResponse:
     """
@@ -261,7 +261,7 @@ async def delete_policy(
     current_user: dict = Depends(require_admin_or_manager),
     user_manager: AbstractUserManager = Depends(get_user_manager),
     project_manager: AbstractProjectManager = Depends(get_project_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager)
 ) -> RemovePolicyResponse:
     """
@@ -335,7 +335,7 @@ async def delete_policy(
 async def validate_policy(
     policy_data: Policy,
     admin_user: dict = Depends(require_admin),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager)
+    policy_manager: PolicyManager = Depends(get_policy_manager)
 ) -> JSONResponse:
     """
     Validate if a policy would be allowed (admin only).
