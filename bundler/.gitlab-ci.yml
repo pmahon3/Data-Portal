@@ -6,6 +6,11 @@ include:
     ref: gl-autodevops
     file: '/autodevops.yml'
 
+default:
+  tags:
+    - inn-runner-docker   # <-- tag of your Docker-capable runner
+    # - rcg
+    
 # Tell Auto DevOps to build from bundler/
 variables:
   # Dockerfile.uv is the runnable image (uvicorn on 8080). The generated
