@@ -276,6 +276,27 @@ answers; if it can't be, the request fails. Administrators read all records, dat
 ([AC-OWNER](../questions/portal.md#ac-owner)). Scale: about 250 bytes per file row; a
 100,000-file request adds under 1 s (timing test, as AC-11).
 
+### <a id="ds-policy-index"></a>DS-policy-index. Deciding from an index of each user's policies
+
+Open, for the team ([AC-11](../requirements/access-control.md#ac-11)). Shown on branch
+`perf/policy-index`, on top of !175's. Today every check runs `model.conf`'s matcher over every stored
+policy, all users' (about 27 ms with 10,000 stored). The alternative: the policy manager indexes one
+user's policies on one storage instance by path prefix and answers `covers()`'s two questions from it,
+walking up the request's folders (is one held?) and, for a folder, one lookup in the folders above
+what's held. Patterns are filed under the folders before their first wildcard and still decided by
+`grants()` and `leads_to()`. Casbin keeps loading and saving policies; its matcher no longer decides.
+The enforcer counts every change to its policies, through the manager or not, and the next check
+rebuilds. A second backend process sees another's change no sooner than Casbin does today: the index
+is built from the enforcer's own copy.
+
+**Scale.** With 10,000 policies stored: one check 0.006 to 0.044 ms, 1,000 files 6 to 44 ms, 100,000
+files 0.6 to 1.1 s; the first check after any change 8 to 173 ms, since every change regroups all
+stored policies. Memory per user checked since the last change: one entry per policy they hold and per
+folder above it. A check grows with the path's depth and the patterns filed at its folders, not with
+the number stored; a rebuild grows with the number stored. Timing test: `tests/test_policy_index.py`,
+against AC-11's targets. 0 different decisions from `covers()` over every policy in 9,000,000
+compared.
+
 ## Data standards and notifications
 
 ### <a id="ds-standard-seam"></a>DS-standard-seam. One validation seam
