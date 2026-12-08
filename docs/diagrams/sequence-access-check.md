@@ -4,9 +4,34 @@ How the backend decides whether a user may read, write or delete a path, and how
 policies reaches the next decision. The policy manager decides from an index of each user's policies
 on each storage instance (`core/utils/policy_index.py`); Casbin only loads and saves the policies.
 
-Both diagrams are checked against the code: `backend/tests/test_access_check_diagram.py` runs these
+All three diagrams are checked against the code: `backend/tests/test_access_check_diagram.py` runs these
 flows with the call tracer on and fails if a diagram names a call the code doesn't make, leaves out a
 call the code makes between these participants, or puts them in a different order.
+
+## Starting up
+
+The policy manager is created at the first request that needs it. Casbin's adapter then reads every
+policy from MongoDB into the enforcer's memory, once; nothing is grouped or indexed until the first
+check.
+
+```mermaid
+%% check: startup
+sequenceDiagram
+    participant E as Endpoint
+    participant INJ as injectors
+    participant PM as PolicyManager
+    participant DB as MongoDB adapter
+    participant CE as CountingEnforcer
+
+    E->>INJ: get_policy_manager(), on the first request that needs it
+    INJ->>PM: PolicyManager()
+    PM->>DB: Adapter(client, db_name)
+    PM->>CE: CountingEnforcer(model.conf, adapter)
+    CE->>CE: load_policy()
+    CE->>DB: load_policy(model): every stored policy, into memory
+    PM->>CE: add_function("covers", covers) and enable_auto_save(True)
+    Note over PM,CE: Nothing is grouped or indexed yet: the first check does that, from memory.
+```
 
 ## Deciding a request
 
@@ -72,6 +97,5 @@ sequenceDiagram
     Note over PM,CE: The next check finds the count moved, groups the policies again and rebuilds the user's index.
 ```
 
-When the backend starts, Casbin's adapter loads every policy from MongoDB into the enforcer once.
 A change written straight to MongoDB, or by another backend process, isn't in this process's copy
 until it reloads; Casbin's own matcher had the same limit.
