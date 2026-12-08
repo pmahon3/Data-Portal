@@ -20,6 +20,7 @@ For detailed information, see the [project wiki](https://github.com/INN-SFU/Data
 - [Quickstart](./docs/quickstart.md) - Local setup and development
 - [API Reference](./docs/api-reference.md) - Backend endpoint reference
 - [File Tree Loading](./docs/file-tree-loading/) - PostgreSQL tree model, browse/search modes, and lazy loading
+- [Requirements](./docs/requirements/) - What the portal must do, with the IDs tests and tickets cite (AC-5, NT-1)
 - [Java Bundler](./java-bundler/README.md) - ZIP bundle service configuration
 
 **Architecture diagrams:**
