@@ -22,7 +22,7 @@ from api.v0_1.common.models import BundleCreateRequest, BundleCreateResponse, Bu
 from core.db.postgres.session import get_session
 from core.services.injectors import get_instance_manager, get_policy_manager, get_user_manager
 from core.services.instances import AbstractInstanceManager
-from core.services.policies import CasbinPolicyManager
+from core.services.policies import PolicyManager
 from core.services.policies import Policy
 from core.services.users import AbstractUserManager
 from core.services.filetree.models.file import File
@@ -200,14 +200,14 @@ class BundleStatusOut(BaseModel):
     result_url: str | None = Field(default=None, alias="resultUrl")
 
 #################################################################################### helper functions
-def policy_or_403(policy_manager: CasbinPolicyManager, policy: Policy) -> None:
+def policy_or_403(policy_manager: PolicyManager, policy: Policy) -> None:
     """Validate a policy and raise 403 if denied."""
     if not policy_manager.validate_policy(policy):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
 
 
 def keys_or_403(
-    policy_manager: CasbinPolicyManager,
+    policy_manager: PolicyManager,
     user_uuid,
     instance_uuid,
     bucket: str,
@@ -303,7 +303,7 @@ async def get_root(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderOut:
     """Return the root folder for a bucket (creating it if needed)."""
@@ -324,7 +324,7 @@ async def list_children(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> ListChildrenOut:
     """List immediate child folders and files of a folder (non-recursive)."""
@@ -374,7 +374,7 @@ async def create_folder(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderOut:
     """Create a new subfolder under an existing parent folder."""
@@ -399,7 +399,7 @@ async def ensure_folder_path(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderOut:
     """Ensure a nested folder path exists under a parent (idempotent)."""
@@ -439,7 +439,7 @@ async def folder_upload_init(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderUploadInitOut:
     """Create folder/file metadata for a folder upload before bytes are uploaded."""
@@ -587,7 +587,7 @@ async def folder_upload_complete(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderUploadCompleteOut:
     """Complete many folder-upload files after the browser uploads the bytes."""
@@ -705,7 +705,7 @@ async def upload_init(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> UploadInitOut:
     """Initiate a file upload — create a pending DB row and return a presigned upload URL."""
@@ -738,7 +738,7 @@ async def upload_complete(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> UploadCompleteOut:
     """Complete an upload — verify the S3 object exists, sync metadata, and mark ancestors complete."""
@@ -770,7 +770,7 @@ async def download_url(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> DownloadUrlOut:
     """Generate a presigned download URL for a file."""
@@ -797,7 +797,7 @@ async def delete_file(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> DeleteFileOut:
     """Delete a file from S3 and its DB row."""
@@ -847,7 +847,7 @@ async def delete_folder(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> DeleteFolderOut:
     """Delete a folder subtree — remove all S3 objects under the prefix, then delete DB rows."""
@@ -916,7 +916,7 @@ async def create_asset_bundle(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager)
 ):
     """

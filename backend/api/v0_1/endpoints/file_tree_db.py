@@ -13,7 +13,7 @@ from api.v0_1.endpoints.auth import decode_token
 from core.db.postgres.session import get_session
 from core.services.injectors import get_instance_manager, get_policy_manager, get_user_manager
 from core.services.instances import AbstractInstanceManager
-from core.services.policies import CasbinPolicyManager
+from core.services.policies import PolicyManager
 from core.services.policies import Policy
 from core.services.users import AbstractUserManager
 from core.services.filetree.models.file import File
@@ -82,7 +82,7 @@ async def dashboard_db(
     token_payload: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ):
     """
@@ -229,7 +229,7 @@ async def dashboard_children_db(
     token_payload: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ):
     """

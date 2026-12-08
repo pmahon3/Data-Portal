@@ -21,7 +21,7 @@ from core.services.instances import (
     InstanceConnectionConflictError,
     InstanceNameConflictError,
 )
-from core.services.policies import CasbinPolicyManager
+from core.services.policies import PolicyManager
 from core.services.policies import Policy
 from core.services.projects import AbstractProjectManager, ProjectNotFoundError
 from api.v0_1.common.models import (
@@ -170,7 +170,7 @@ async def create_instance(
     config: InstanceCreate = Body(...),
     current_user: dict = Depends(require_admin_or_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     project_manager: AbstractProjectManager = Depends(get_project_manager),
     session: AsyncSession = Depends(get_session),
 ) -> CreateInstanceOut:
@@ -412,7 +412,7 @@ async def delete_instance(
     instance_id: str,
     admin_user: dict = Depends(require_admin),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     project_manager: AbstractProjectManager = Depends(get_project_manager),
     session: AsyncSession = Depends(get_session),
 ) -> DeleteInstanceOut:

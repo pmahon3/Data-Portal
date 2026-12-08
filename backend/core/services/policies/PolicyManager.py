@@ -44,14 +44,16 @@ for _name in dir(Enforcer):
         setattr(CountingEnforcer, _name, _counted(getattr(Enforcer, _name)))
 
 
-class CasbinPolicyManager:
+class PolicyManager:
     """
     PolicyManager:
 
-    Class that provides methods for managing user policies and permissions.
+    Class that provides methods for managing user policies and permissions. Casbin loads and saves the
+    policies (through the casbin-pymongo adapter); decisions come from an index of each user's policies
+    (core/utils/policy_index.py), not from Casbin's matcher.
 
     Attributes:
-        enforcer (Enforcer): An instance of the Enforcer class for enforcing access control policies. Uses casbin-pymongo adapter
+        enforcer (CountingEnforcer): Casbin's enforcer, holding the policies and counting changes to them.
         _actions (list): A list of actions that can be performed on resources.
     """
 

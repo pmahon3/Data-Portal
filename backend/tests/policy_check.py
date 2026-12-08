@@ -24,7 +24,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:
 
 from api.v0_1.common.models import AddPolicyRequest  # noqa: E402
 from api.v0_1.endpoints import policies as endpoint  # noqa: E402
-from core.services.policies.casbin.CasbinPolicyManager import CasbinPolicyManager  # noqa: E402
+from core.services.policies.PolicyManager import PolicyManager  # noqa: E402
 from core.services.policies.models import Policy  # noqa: E402
 
 MODEL = Path(__file__).resolve().parents[1] / "core" / "services" / "policies" / "casbin" / "model.conf"
@@ -89,9 +89,9 @@ class _NoStore(persist.Adapter):
         return True
 
 
-def new_manager() -> CasbinPolicyManager:
+def new_manager() -> PolicyManager:
     """The policy manager as the application builds it, with policies held in memory."""
-    manager_module = sys.modules[CasbinPolicyManager.__module__]
+    manager_module = sys.modules[PolicyManager.__module__]
     names = {"get_mongo_database": lambda: SimpleNamespace(client=None, name="test"), "Adapter": _NoStore}
     before = {name: getattr(manager_module, name) for name in names}
     model_before = os.environ.get("ENFORCER_MODEL")
@@ -99,7 +99,7 @@ def new_manager() -> CasbinPolicyManager:
         setattr(manager_module, name, stand_in)
     os.environ["ENFORCER_MODEL"] = str(MODEL)
     try:
-        policy_manager = CasbinPolicyManager()
+        policy_manager = PolicyManager()
     finally:
         for name, original in before.items():
             setattr(manager_module, name, original)
@@ -111,7 +111,7 @@ def new_manager() -> CasbinPolicyManager:
     return policy_manager
 
 
-def manager(resources: list[str], action: str = "read") -> CasbinPolicyManager:
+def manager(resources: list[str], action: str = "read") -> PolicyManager:
     """The policy manager with these policies saved for USER; any the endpoint refuses aren't stored."""
     policy_manager = new_manager()
     for resource in resources:
@@ -122,7 +122,7 @@ def manager(resources: list[str], action: str = "read") -> CasbinPolicyManager:
     return policy_manager
 
 
-def granted(*grants: tuple[str, str]) -> CasbinPolicyManager:
+def granted(*grants: tuple[str, str]) -> PolicyManager:
     """The policy manager with (action, path) stored for USER as written, without the save check."""
     policy_manager = new_manager()
     for action, resource in grants:

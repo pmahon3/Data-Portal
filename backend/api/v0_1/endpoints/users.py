@@ -18,7 +18,7 @@ from api.v0_1.common.auth_dependencies import (
 )
 from core.services.injectors import get_user_manager, get_policy_manager, get_instance_manager
 from core.services.instances import AbstractInstanceManager
-from core.services.policies import CasbinPolicyManager
+from core.services.policies import PolicyManager
 from core.services.users import (
     AbstractUserManager,
     InvalidUserEmailError,
@@ -104,7 +104,7 @@ async def get_user_instances(
     username: str,
     current_user: dict = Depends(require_user_owner_or_admin()),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager)
 ) -> UserInstancesList:
     """Get list of instances available to a user (owner or admin)."""
@@ -137,7 +137,7 @@ async def create_user(
     user_data: AddUserRequest,
     current_user: dict = Depends(require_admin_or_manager),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager)
+    policy_manager: PolicyManager = Depends(get_policy_manager)
 ) -> AddUserResponse:
     """Create new user with auth and policy setup (admin or project manager)."""
     if not is_user_admin(current_user) and "admin" in {role.lower() for role in user_data.roles}:
@@ -217,7 +217,7 @@ async def delete_user(
     request: Request,
     current_user: dict = Depends(require_user_owner_or_admin()),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager)
+    policy_manager: PolicyManager = Depends(get_policy_manager)
 ) -> RemoveUserResponse:
     """Delete user and cleanup policies (owner or admin)."""
     try:
