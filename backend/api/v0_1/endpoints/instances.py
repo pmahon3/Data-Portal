@@ -18,6 +18,8 @@ from core.services.injectors import get_instance_manager, get_policy_manager, ge
 from core.services.instances import (
     AbstractInstanceManager,
     BucketNameConflictError,
+    DatabaseError,
+    DatabaseUnavailableError,
     InstanceConnectionConflictError,
     InstanceNameConflictError,
 )
@@ -242,6 +244,12 @@ async def create_instance(
     except RuntimeError as e:
         logger.error(f"Storage service unreachable when saving instance '{name_value}': {str(e)}")
         raise HTTPException(status_code=502, detail=str(e))
+    except DatabaseUnavailableError as e:
+        logger.error(f"Database unreachable when saving instance '{name_value}': {str(e)}\n  Cause: {e.__cause__!r}")
+        raise HTTPException(status_code=503, detail=str(e))
+    except DatabaseError as e:
+        logger.error(f"Database error when saving instance '{name_value}': {str(e)}\n  Cause: {e.__cause__!r}")
+        raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
         logger.error(f"Failed to save configuration for instance '{name_value}': {str(e)}")
         raise HTTPException(
