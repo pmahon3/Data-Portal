@@ -11,4 +11,4 @@ Each test will name the entry it checks (a `Verifies:` line in the module's docs
 | ID | Requirement | Status |
 |----|-------------|--------|
 | <a id="std-1"></a>STD-1 | Data declared as BIDS is validated against the BIDS specification when uploaded; data that fails is held in quarantine and the researcher is told what failed. | open |
-| <a id="std-2"></a>STD-2 | Preparing a dataset for release (conversion to BIDS, de-identification) records each step as provenance, and the identifiable source stays on the governed machine (PX-4). An approved de-identification step can relax the source's conditions. | open |
+| <a id="std-2"></a>STD-2 | Preparing a dataset for release (conversion to BIDS, de-identification) records each step as provenance, and the identifiable source stays on the governed machine ([PX-4](posix-storage.md#px-4)). An approved de-identification step can relax the source's conditions. | open |
