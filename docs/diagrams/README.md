@@ -31,6 +31,12 @@ Storage operations and access control:
 - Instance creation/deletion
 - Access control patterns
 
+### 🔎 [Access Check Sequences](./sequence-access-check.md)
+How an access is decided and how a policy change reaches it (checked against the code by
+`backend/tests/test_access_check_diagram.py`):
+- Deciding a request (the policy index)
+- Changing a policy
+
 ---
 
 ## Viewing the Diagrams

@@ -6,8 +6,8 @@
 
 High-level view of the AMS Data Portal components and their relationships.
 The frontend communicates with the backend via REST APIs secured by Bearer tokens;
-the backend delegates authentication to Keycloak and enforces access through
-Casbin policies backed by a MongoDB adapter.
+the backend delegates authentication to Keycloak and decides access in its policy manager, from an
+index of each user's policies; Casbin loads and saves the policies through a MongoDB adapter.
 
 ```mermaid
 graph TB
@@ -25,7 +25,7 @@ graph TB
 
         subgraph "Core Components"
             Auth[Authentication<br/>Module]
-            Policy[Policy Manager<br/>Casbin RBAC]
+            Policy[Policy Manager<br/>index of each user's policies]
             Instance[Instance Manager]
             Storage[Storage Agents]
         end
@@ -99,7 +99,7 @@ graph LR
     AbstractAgent --> DummyAgent
 
     AuthAPI -.->|Validates Tokens| KeycloakSvc
-    PolicyMgr -.->|Casbin Rules| PolicyMgr
+    PolicyMgr -.->|Stores policies through Casbin| PolicyMgr
     UserMgr -.->|CRUD Operations| KeycloakSvc
     S3Agent -.->|Presigned URLs| S3Backend
 
@@ -110,14 +110,15 @@ graph LR
 
 ## Policy Management Architecture
 
-Casbin-based RBAC system with flexible policy enforcement.
+Casbin loads and saves the policies; the policy manager decides each access from an index of the
+user's policies, rebuilt when the enforcer counts a change. Sequence: [Access Check Sequences](./sequence-access-check.md).
 
 ```mermaid
 graph TB
     subgraph "Policy Layer"
-        CasbinEnforcer[Casbin Enforcer<br/>RBAC Model]
-        ModelConf[model.conf<br/>RBAC Definition]
-        PolicyCSV[policy.csv<br/>Access Rules]
+        CasbinEnforcer[CountingEnforcer<br/>Casbin, counting changes]
+        ModelConf[model.conf<br/>policy fields]
+        PolicyIndex[PolicyIndex<br/>per user and instance]
     end
 
     subgraph "Policy Manager"
@@ -132,11 +133,12 @@ graph TB
     end
 
     ModelConf --> CasbinEnforcer
-    PolicyCSV --> CasbinEnforcer
     PolicyMgr --> CasbinEnforcer
-    PolicyMgr --> PolicyStore
+    CasbinEnforcer --> PolicyStore
+    PolicyMgr --> PolicyIndex
+    CasbinEnforcer -.->|policies, when the count moves| PolicyIndex
 
-    CheckAccess --> CasbinEnforcer
+    CheckAccess --> PolicyIndex
     GrantAccess --> PolicyMgr
     RevokeAccess --> PolicyMgr
 
@@ -156,7 +158,7 @@ How multiple files are packaged and downloaded through the bundler.
 graph LR
     User -->|Select files| Frontend
     Frontend -->|Bundle request + JWT| Backend
-    Backend -->|Check access| Casbin
+    Backend -->|Check access| PolicyManager
     Backend -->|Create source URLs| StorageAgent
     StorageAgent -->|Presigned URLs| Backend
     Backend -->|Start job w/ URLs| Bundler
@@ -168,7 +170,7 @@ graph LR
     Frontend -->|Download ZIP| S3
 
     style Backend fill:#4A90E2
-    style Casbin fill:#FFD700
+    style PolicyManager fill:#FFD700
     style Bundler fill:#95E1D3
     style S3 fill:#FF9900
 ```
