@@ -9,7 +9,7 @@ is downloaded directly; multiple files are assembled asynchronously into a ZIP.
 flowchart TD
     A["User selects files or folders"] --> B["Frontend<br/>POST /api/tree/bundle/zip"]
     B --> C["Backend authenticates user<br/>and resolves files from PostgreSQL"]
-    C --> D["Casbin authorizes read access<br/>for each file"]
+    C --> D["Policy manager authorizes read access<br/>for each file"]
     D -->|Denied| E["Return an access error"]
     D -->|Allowed| F["S3 Agent creates presigned<br/>source-file URLs"]
     F --> G{"One authorized file?"}
@@ -37,7 +37,7 @@ flowchart TD
 
     B -->|Single file| C["Frontend initializes single-file upload<br/>POST /api/tree/files/upload/init"]
     C --> D["Backend authenticates user<br/>and builds the S3 object key"]
-    D --> E["Casbin authorizes write access"]
+    D --> E["Policy manager authorizes write access"]
     E -->|Denied| F["Return an access error"]
     E -->|Allowed| G["Create pending file row<br/>and presigned PUT URL"]
     G --> H["Browser uploads file bytes<br/>directly to S3 storage"]
@@ -57,14 +57,15 @@ flowchart TD
 
 ## File Tree Loading
 
-Loading directory structure from storage backend.
+Loading directory structure from storage backend. The policy manager decides each access from its
+index of the user's policies: see [Access Check Sequences](./sequence-access-check.md).
 
 ```mermaid
 sequenceDiagram
     actor User
     participant Frontend
     participant Backend
-    participant Casbin
+    participant PolicyManager
     participant S3Agent
     participant S3Storage
 
@@ -72,10 +73,10 @@ sequenceDiagram
     Frontend->>Backend: GET /api/asset/user-assets-data<br/>Bearer {token}
 
     Backend->>Backend: Validate JWT Token
-    Backend->>Casbin: enforce(user_id, instance_uuid, list)
+    Backend->>PolicyManager: get_allowed_actions(user_id, instance_uuid, path)
 
     alt List Allowed
-        Casbin->>Backend: true (ALLOW)
+        PolicyManager->>Backend: the allowed actions
 
         Backend->>S3Agent: load_file_tree()<br/>(instance_uuid)
 
@@ -93,7 +94,7 @@ sequenceDiagram
             end
         end
 
-        S3Agent->>S3Agent: Apply Resource Filters<br/>(Casbin resource patterns)
+        S3Agent->>S3Agent: Apply Resource Filters<br/>(the allowed actions per node)
 
         S3Agent->>Backend: FileTree<br/>{folders[], files[]}
 
@@ -103,7 +104,7 @@ sequenceDiagram
         Frontend->>User: Display Files/Folders
 
     else List Denied
-        Casbin->>Backend: false (DENY)
+        PolicyManager->>Backend: no allowed actions
         Backend->>Frontend: 403 Forbidden
         Frontend->>User: Access Denied
     end
@@ -118,7 +119,7 @@ sequenceDiagram
     actor User
     participant Frontend
     participant Backend
-    participant Casbin
+    participant PolicyManager
     participant S3Agent
     participant S3Storage
 
@@ -126,10 +127,10 @@ sequenceDiagram
     Frontend->>Backend: GET /api/asset/download-folder<br/>Bearer {token}<br/>instance_name={name}&resource=data/reports/
 
     Backend->>Backend: Validate JWT Token
-    Backend->>Casbin: enforce(user_id, instance_uuid, read)
+    Backend->>PolicyManager: validate_policy(user_id, instance_uuid, path, read)
 
     alt Access Allowed
-        Casbin->>Backend: true (ALLOW)
+        PolicyManager->>Backend: true (ALLOW)
 
         Backend->>S3Agent: list_folder_contents()<br/>(instance_uuid, path)
 
@@ -179,8 +180,7 @@ sequenceDiagram
     Frontend->>Backend: POST /api/admin/instances/<br/>Bearer {token}<br/>{flavour: "s3", config: {...}}
 
     Backend->>Backend: Validate Admin Token
-    Backend->>Casbin: enforce(admin_id, admin, create_instance)
-    Casbin->>Backend: true (ALLOW)
+    Backend->>Backend: require_admin_or_manager<br/>(Keycloak realm roles)
 
     Backend->>Backend: Generate instance_uuid<br/>uuid5(NAMESPACE_DNS, name)
 
@@ -230,8 +230,7 @@ sequenceDiagram
     Frontend->>Backend: DELETE /api/admin/instances/{uuid}<br/>Bearer {token}
 
     Backend->>Backend: Validate Admin Token
-    Backend->>Casbin: enforce(admin_id, admin, delete_instance)
-    Casbin->>Backend: true (ALLOW)
+    Backend->>Backend: require_admin<br/>(Keycloak realm roles)
 
     Backend->>InstanceMgr: get_instance_by_uuid(uuid)
     InstanceMgr->>Backend: Instance Details
