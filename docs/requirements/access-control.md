@@ -4,6 +4,9 @@ Testable requirements for who can see and act on data in the portal. Each one se
 the INN Digital Infrastructure Strategy (2026), which sets the outcomes but not these rules.
 They apply wherever the portal manages storage, including connected POSIX machines.
 
+An ID is never changed or reused, so a test's tag always means what it meant when it was written. A
+retired requirement leaves a gap in the numbering: AC-10, AC-13 to AC-15 and AC-17 to AC-20.
+
 Each test names the entry it checks: a Gherkin tag in a feature file (`@AC-4 @UC-5.1`), or, in
 pytest, the ID at the start of the test's docstring (`AC-3.`) or a `Verifies:` line in the module's
 docstring. Ticket tags and markers such as `@INN-295` record where a regression was found; they are
