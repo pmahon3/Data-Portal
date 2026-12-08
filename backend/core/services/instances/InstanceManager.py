@@ -2,6 +2,7 @@ import logging
 from typing import Any
 from uuid import UUID
 
+from asyncpg.exceptions import CannotConnectNowError, TooManyConnectionsError
 from pymongo.errors import DuplicateKeyError
 from pymongo.collection import Collection
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +29,14 @@ class InstanceNameConflictError(ValueError):
 
 class InstanceConnectionConflictError(ValueError):
     """Raised when an instance connection configuration is already in use."""
+
+
+class DatabaseError(Exception):
+    """Raised when any database instance operation fails."""
+
+
+class DatabaseUnavailableError(DatabaseError):
+    """Raised when the database is unreachable or not accepting connections."""
 
 
 class InstanceManager(AbstractInstanceManager):
@@ -194,7 +203,15 @@ class InstanceManager(AbstractInstanceManager):
         self, config: InstanceConfig, session: AsyncSession
     ) -> UUID:
         """Fetch known buckets, then create the instance with validation."""
-        existing_buckets = await self.get_existing_bucket_names(session)
+        try:
+            existing_buckets = await self.get_existing_bucket_names(session)
+        except (OSError, CannotConnectNowError, TooManyConnectionsError) as e:
+            # Connection refused, no host or timed out, or the server is starting up, shutting down or full
+            raise DatabaseUnavailableError("The database is unavailable. Try again later.") from e
+        except Exception as e:
+            # Other errors (e.g. wrong credentials, missing table) keep the driver's message from the user
+            raise DatabaseError("Error getting bucket names from database while saving instance.") from e
+
         return self._save_instance(config, existing_buckets=existing_buckets)
 
     def _save_instance(
