@@ -173,6 +173,8 @@ Options:
 - **Not needed. Restricted files go in a separate folder.** *In practice:* Nothing to build. Relies on files being placed correctly.
 - **Needed.** *In practice:* Fine-grained control. Every check has to look for exclusions as well as access, and mistakes are harder to see.
 
+**Answer (Patrick, 8 December 2026; reverses 'Needed' of 1 November):** not needed. Grant the rest explicitly, or keep restricted files in a separate folder: new items are then shared only when someone grants them.
+
 ### <a id="c6"></a>C6. Should access be able to end on a date?
 
 Today access lasts until an administrator removes it.

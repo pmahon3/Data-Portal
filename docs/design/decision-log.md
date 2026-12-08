@@ -206,11 +206,15 @@ stream reaches it, so a download that outlasts its link fails partway.
 ### <a id="ds-policy-conditions"></a>DS-policy-conditions. Conditions on a policy: exclusions, file types, end dates
 
 Decided 2026-11-01: exclusion semantics and the picker by Patrick, storage and enforcement by the
-agent ([AC-6](../requirements/access-control.md#ac-6), [AC-8](../requirements/access-control.md#ac-8),
-[AC-10](../requirements/access-control.md#ac-10)). Conditions are one optional field on a policy,
+agent ([AC-6](../requirements/access-control.md#ac-6), [AC-8](../requirements/access-control.md#ac-8), and
+then AC-10, since retired). Conditions are one optional field on a policy,
 read only by the decision layer (`rules.py`). Exclusions belong to one folder policy; ticking a folder
 and unticking items in it makes one policy with exclusions. File types are classified by path when
 deciding, through the standard's plugin. End dates are enforced when deciding, with reminders before.
+
+8 December 2026: exclusions retired with AC-10 ([C5](../questions/use-cases.md#c5) reversed). Conditions are
+file types and end dates; the picker makes one folder policy per ticked folder instead of one policy
+with exclusions. Removing exclusions from `rules.py` is still to do.
 
 ### <a id="ds-policy-from-selection"></a>DS-policy-from-selection. Granting by choosing from the file tree
 
@@ -256,7 +260,7 @@ a move ends it; the portal could offer to move the policy too.
 
 Proposed ([AC-12](../requirements/access-control.md#ac-12)). A policy's subject may be a project;
 membership gives access and leaving removes it, with nothing to clean up. The project's grants are
-its data scope, and its terms (end dates, exclusions) ride on them. A manager manages membership and
+its data scope, and its terms (end dates) ride on them. A manager manages membership and
 grants only within what the project holds. Check Access says "via project X"; direct grants show as
 exceptions. Steps after the cuts wait on
 [REL-MEMBERSHIP-ACCESS](../questions/portal.md#rel-membership-access). Scale: one indexed query for a
