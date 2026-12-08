@@ -8,15 +8,20 @@ deciding, since nothing calls its matcher any more.
 Verifies: AC-11 (docs/requirements/access-control.md)
 """
 
+import os
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from casbin import persist
 
+from core.services import injectors
 from core.services.policies import PolicyManager
+from core.services.policies.PolicyManager import CountingEnforcer
 from core.services.policies.models import Policy
-from tests.policy_check import INSTANCE, USER, granted
+from tests.policy_check import INSTANCE, MODEL, USER, _NoStore, granted
 
 DIAGRAMS = Path(__file__).resolve().parents[2] / "docs" / "diagrams"
 BACKEND = Path(__file__).resolve().parents[1]
@@ -49,7 +54,8 @@ def _diagram(name: str) -> list[set[tuple[str, str, str]]]:
             source, target, words = found.groups()
             message = set()
             for function in re.findall(r"([A-Za-z_]\w*)\(", words):
-                message.add((source, target, "__init__" if function == "PolicyIndex" else function))
+                # A class named like a call ("PolicyIndex(...)") is its constructor
+                message.add((source, target, "__init__" if function[0].isupper() else function))
             if message:
                 calls.append(message)
     return calls
@@ -58,21 +64,22 @@ def _diagram(name: str) -> list[set[tuple[str, str, str]]]:
 class _Tracer:
     """Record each call between the diagrams' participants while a flow runs."""
 
-    def __init__(self, policy_manager):
-        self.manager = policy_manager
+    def __init__(self):
         self.calls: list[tuple[str, str, str]] = []
 
     def participant(self, frame) -> str | None:
         if frame is None:
             return None
         owner = frame.f_locals.get("self")
-        if owner is not None and owner is self.manager:
+        if isinstance(owner, PolicyManager):
             return "PM"
-        if owner is not None and owner is self.manager.enforcer:
+        if isinstance(owner, CountingEnforcer):
             return "CE"
-        if owner is not None and owner is self.manager.enforcer.adapter:
+        if isinstance(owner, persist.Adapter):
             return "DB"
         filename = frame.f_code.co_filename
+        if filename.endswith("injectors.py"):
+            return "INJ"
         if filename.endswith("policy_index.py"):
             return "PI"
         if filename.endswith("policy_paths.py"):
@@ -120,9 +127,31 @@ def _assert_matches(diagram: list[set[tuple[str, str, str]]], runs: list[list[tu
             position = later[0]
 
 
+def test_the_startup_diagram_shows_the_calls_creating_the_policy_manager_makes_in_order():
+    manager_module = sys.modules[PolicyManager.__module__]
+    stand_ins = {"get_mongo_database": lambda: SimpleNamespace(client=None, name="test"), "Adapter": _NoStore}
+    before = {name: getattr(manager_module, name) for name in stand_ins}
+    model_before, manager_before = os.environ.get("ENFORCER_MODEL"), injectors._policy_manager
+    for name, stand_in in stand_ins.items():
+        setattr(manager_module, name, stand_in)
+    os.environ["ENFORCER_MODEL"] = str(MODEL)
+    injectors._policy_manager = None
+    try:
+        run = _Tracer().run(injectors.get_policy_manager)
+    finally:
+        for name, original in before.items():
+            setattr(manager_module, name, original)
+        injectors._policy_manager = manager_before
+        if model_before is None:
+            del os.environ["ENFORCER_MODEL"]
+        else:
+            os.environ["ENFORCER_MODEL"] = model_before
+    _assert_matches(_diagram("startup"), [run])
+
+
 def test_the_deciding_diagram_shows_the_calls_a_decision_makes_in_order():
     policy_manager = granted(("read", "b/study/sub-01/*"), ("read", "b/study/sub-*/anat/*.nii"))
-    tracer = _Tracer(policy_manager)
+    tracer = _Tracer()
 
     def check(path: str):
         return lambda: policy_manager.validate_policy(
@@ -142,7 +171,7 @@ def test_the_deciding_diagram_shows_the_calls_a_decision_makes_in_order():
 
 def test_the_change_diagram_shows_the_calls_a_change_makes_in_order():
     policy_manager = granted(("read", "b/study/sub-01/*"))
-    tracer = _Tracer(policy_manager)
+    tracer = _Tracer()
     policy = Policy(user_uuid=USER, instance_uuid=INSTANCE, resource="b/study/sub-02/*", action="read")
     runs = [
         tracer.run(lambda: policy_manager.add_policy(policy)),
@@ -170,4 +199,7 @@ def test_the_diagrams_name_only_methods_the_policy_manager_has():
                 found = MESSAGE.match(line)
                 if found and names.get(found.group(2), found.group(2)) in ("PolicyManager", "PolicyMgr"):
                     for function in re.findall(r"([A-Za-z_]\w*)\(", found.group(3)):
+                        # "PolicyManager()" is the constructor, not a method
+                        if function[0].isupper():
+                            continue
                         assert hasattr(PolicyManager, function), f"{page.name}: {function}"
