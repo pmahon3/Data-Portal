@@ -36,7 +36,10 @@ sequenceDiagram
 ## Deciding a request
 
 The storage routes call `validate_policy` for one action; the file tree calls `get_allowed_actions`
-for several. Both take the same path through the index.
+for several. Both reach the same index, which holds a node for each path a policy names and for every
+folder above it. One walk down the requested path, from the root, answers each action with ALL (every
+path the request names), SOME (a folder that leads to something held) or NONE. The storage routes allow
+ALL or SOME, as `model.conf`'s matcher did.
 
 ```mermaid
 %% check: access-check
@@ -59,20 +62,26 @@ sequenceDiagram
     opt no index yet for this user and instance
         PM->>PI: PolicyIndex(the user's policies)
         PI->>PP: is_pattern(path), for each policy
-        PI->>PI: head_of(pattern) and folders_of(path), to fill files, folders, patterns and above
+        PI->>PI: head_of(pattern) and _node(path): a node for each policy's path and every folder above it
     end
-    PM->>PI: covers(path, action)
-    PI->>PI: grants(path, action): walk up the path's folders, from folders_of(path), one lookup each
-    opt a pattern is filed under one of the path's folders
-        PI->>PP: grants(pattern, path)
+    alt one action, from validate_policy
+        PM->>PI: covers(path, action)
+        PI->>PI: reach(path, action)
+    else from get_allowed_actions: every action asked, or only the one
+        PM->>PI: reach(path), or reach(path, action) when one action is asked
     end
-    opt the path is a folder and nothing on its way up is held
-        PI->>PI: leads_to(folder, action): one lookup in above
-        opt a pattern is filed under one of the folder's folders
-            PI->>PP: leads_to(folder, pattern)
+    loop each folder of the path from the root, then the path itself: one lookup, stopping where nothing is held
+        Note over PI: ALL gains the actions held on everything below this folder. At the path's own node, first ALL gains the actions held on it and a folder's SOME those held further down
+        opt a pattern is filed at this folder, for an action not yet found
+            PI->>PP: grants(pattern, path) for a file, leads_to(path, pattern) for a folder
         end
     end
-    PI-->>PM: whether the action is allowed
+    alt from validate_policy
+        PI->>PI: answer(action)
+        PI-->>PM: ALL or SOME is True, NONE is False
+    else from get_allowed_actions
+        PM->>PI: answer(action), for each action
+    end
     PM-->>E: True or False, or the allowed actions
 ```
 

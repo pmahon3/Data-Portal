@@ -238,9 +238,15 @@ classDiagram
     }
 
     class PolicyIndex {
+        +reach(path, action) Reach
         +covers(request, action) bool
         +grants(request, action) bool
-        +leads_to(folder, action) bool
+    }
+
+    class Reach {
+        +all: set
+        +some: set
+        +answer(action) Answer
     }
 
     class MongoAdapter {
@@ -250,6 +256,7 @@ classDiagram
     PolicyManager o-- CountingEnforcer : loads and saves policies with
     CountingEnforcer --|> Enforcer
     PolicyManager o-- PolicyIndex : decides with, one per user and instance
+    PolicyIndex ..> Reach : one walk of a path gives
     Enforcer o-- MongoAdapter : persists through
     PolicyManager ..> Policy : manages
     Agreement *-- Policy : contains

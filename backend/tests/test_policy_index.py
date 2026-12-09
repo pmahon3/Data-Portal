@@ -1,7 +1,8 @@
 # backend/tests/test_policy_index.py
 """
-The policy manager decides from an index of each user's policies: it must answer as covers() does over
-every stored policy, never stay out of date after a change, and stay fast however many are stored.
+The policy manager decides from an index of each user's policies: its walk must answer ALL exactly when
+some policy grants() the request and ALL or SOME exactly when some policy covers() it, never stay out of
+date after a change, and stay fast however many are stored.
 
 Verifies: AC-1, AC-5, AC-11 (docs/requirements/access-control.md)
 """
@@ -12,8 +13,8 @@ import time
 from uuid import uuid4
 
 from core.services.policies.models import Policy
-from core.utils.policy_index import PolicyIndex, head_of
-from core.utils.policy_paths import InvalidPolicyPathError, covers, saved_policy_path
+from core.utils.policy_index import Answer, PolicyIndex, head_of
+from core.utils.policy_paths import InvalidPolicyPathError, covers, grants, saved_policy_path
 from tests.policy_check import INSTANCE, USER, granted
 
 ACTIONS = ["read", "write", "*"]
@@ -63,9 +64,36 @@ def _by_covers(policies: list[tuple[str, str]], request: str, action: str) -> bo
     return False
 
 
-def test_the_index_answers_as_covers_does_over_every_policy():
+def _by_grants(policies: list[tuple[str, str]], request: str, action: str) -> bool:
+    """Whether some policy for the action, or for "*", grants the requested path itself."""
+    for path, held in policies:
+        if held in (action, "*") and grants(path, request):
+            return True
+    return False
+
+
+def _expected(policies: list[tuple[str, str]], request: str, action: str) -> Answer:
+    """ALL where some policy grants the request, SOME where one only covers it, NONE otherwise."""
+    if _by_grants(policies, request, action):
+        return Answer.ALL
+    if _by_covers(policies, request, action):
+        return Answer.SOME
+    return Answer.NONE
+
+
+def _assert_answers(index: PolicyIndex, policies: list[tuple[str, str]], request: str, action: str) -> None:
+    """The walk for every action, the walk for one, and both wrappers each answer as the policies do."""
+    expected = _expected(policies, request, action)
+    case = (policies, request, action)
+    assert index.reach(request).answer(action) is expected, case
+    assert index.reach(request, action).answer(action) is expected, case
+    assert index.grants(request, action) is (expected is Answer.ALL), case
+    assert index.covers(request, action) is (expected is not Answer.NONE), case
+
+
+def test_the_walk_answers_all_where_a_policy_grants_and_some_where_one_only_covers():
     rng = random.Random(20261208)
-    checked = 0
+    answers = {answer: 0 for answer in Answer}
     for _ in range(400):
         policies = []
         for _ in range(rng.randint(1, 8)):
@@ -76,21 +104,42 @@ def test_the_index_answers_as_covers_does_over_every_policy():
         for _ in range(150):
             request = _random_request(rng)
             for action in ACTIONS:
-                expected = _by_covers(policies, request, action)
-                assert index.covers(request, action) is expected, (policies, request, action)
-                checked += 1
-    assert checked == 400 * 150 * len(ACTIONS)
+                _assert_answers(index, policies, request, action)
+                answers[_expected(policies, request, action)] += 1
+    assert sum(answers.values()) == 400 * 150 * len(ACTIONS)
+    # Each answer is drawn often enough to count
+    assert min(answers.values()) > 10_000, answers
 
 
-def test_the_index_answers_as_covers_does_for_paths_written_without_the_save_check():
+def test_a_file_is_reached_entirely_or_not_at_all():
+    index = PolicyIndex([("b/f/*", "read"), ("b/g/*.nii", "write"), ("b/h/x.nii", "delete"), ("b/sub-*/a/*", "read")])
+    for request in ["b/f/x.nii", "b/g/x.nii", "b/g/x.txt", "b/h/x.nii", "b/h/y.nii", "b/sub-01/a/x", "b/x"]:
+        reach = index.reach(request)
+        assert reach.some == frozenset(), request
+
+
+def test_a_pattern_held_for_two_actions_is_tried_until_both_are_found():
+    # Read is already held through the folder when the pattern is reached; write comes only from it
+    policies = [("b/*", "read"), ("b/*/y.nii", "read"), ("b/*/y.nii", "write")]
+    index = PolicyIndex(policies)
+    assert index.reach("b/h/y.nii").answer("write") is Answer.ALL
+    assert index.reach("b/h/").answer("write") is Answer.SOME
+    assert index.reach("b/h/x.nii").answer("write") is Answer.NONE
+
+
+def test_the_walk_answers_as_the_policies_do_for_paths_written_without_the_save_check():
+    # Each of these is refused by the save check, but one stored another way must still be decided as
+    # covers() and grants() decide it: a pattern with no literal head, a folder path stored without its
+    # "*", a pattern and a folder with an empty part
     policies = [("*/raw/*", "read"), ("b/a?.txt", "read"), ("b/f/", "write"), ("b//x.nii", "read"),
-                ("b/f/**/*.nii", "read"), ("b/[ab]*/x", "read")]
+                ("b/f/**/*.nii", "read"), ("b/[ab]*/x", "read"), ("b//g/*.nii", "write"), ("c//*", "delete")]
     requests = ["b/", "b/f/", "b/a?.txt", "b/ab.txt", "c/raw/x.nii", "c/", "c/raw/", "b//x.nii", "b//",
-                "b/f/x.nii", "b/f/g/h/x.nii", "b/f/g/", "b/a/x", "b/a/", "b/c/x"]
+                "b/f/x.nii", "b/f/g/h/x.nii", "b/f/g/", "b/a/x", "b/a/", "b/c/x", "b//g/", "b//g/x.nii",
+                "c//", "c//x", "c//d/", "b/f", ""]
     index = PolicyIndex(policies)
     for request in requests:
-        for action in ACTIONS:
-            assert index.covers(request, action) is _by_covers(policies, request, action), (request, action)
+        for action in ACTIONS + ["delete"]:
+            _assert_answers(index, policies, request, action)
 
 
 def test_a_pattern_is_filed_under_the_folders_before_its_first_wildcard():

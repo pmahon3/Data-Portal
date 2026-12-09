@@ -8,7 +8,7 @@ import casbin.util
 
 from core.db import get_mongo_database
 from core.services.policies.models import Policy, Agreement
-from core.utils.policy_index import PolicyIndex
+from core.utils.policy_index import Answer, PolicyIndex
 from core.utils.policy_paths import covers, is_safe_request_path
 
 
@@ -281,11 +281,15 @@ class PolicyManager:
             
         if not is_safe_request_path(resource):
             return []
-        # What model.conf's matcher decides for each action, from the index (AC-11)
-        index = self._index(str(user_uuid), str(instance_uuid))
+        # What model.conf's matcher decides for each action, from one walk of the index (AC-11). Asked
+        # for one action, the walk skips patterns held only for others
+        only = None
+        if len(actions_to_check) == 1:
+            only = actions_to_check[0]
+        reach = self._index(str(user_uuid), str(instance_uuid)).reach(resource, only)
         allowed_actions = []
         for action in actions_to_check:
-            if action not in allowed_actions and index.covers(resource, action):
+            if action not in allowed_actions and reach.answer(action) is not Answer.NONE:
                 allowed_actions.append(action)
         return allowed_actions
 
