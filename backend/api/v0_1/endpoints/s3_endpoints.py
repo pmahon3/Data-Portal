@@ -207,10 +207,19 @@ def policy_or_403(policy_manager: PolicyManager, policy: Policy) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
 
 
-def holds_or_403(policy_manager: PolicyManager, policy: Policy) -> None:
-    """Raise 403 unless the user holds the action on everything the path names, not only on part of it."""
-    if policy_manager.answer(policy) is not Answer.ALL:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
+def creates_or_403(policy_manager: PolicyManager, user_uuid, instance_uuid, container: str, new: str) -> None:
+    """Raise 403 unless the user may create ``new`` in the folder ``container`` (both resources).
+
+    Creating a file or a folder needs write on the folder it goes in itself (``bucket/a/``, or held with
+    everything in it), or on the new path itself. Write on something else in the folder doesn't allow it.
+    Example: creating "bucket/a/new/" with write on "bucket/a/" -> allowed; with write on "bucket/a/b.txt"
+    -> 403
+    """
+    for resource in (container, new):
+        policy = Policy(user_uuid=user_uuid, instance_uuid=instance_uuid, resource=resource, action="write")
+        if policy_manager.answer(policy) in (Answer.ALL, Answer.ITSELF):
+            return
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
 
 
 def keys_or_403(
@@ -391,16 +400,15 @@ async def create_folder(
     parent = (await session.execute(
         select(Folder).where(Folder.id == payload.parent_id, Folder.bucket == payload.bucket)
     )).scalar_one()
-    # Creating a folder needs write on the new folder itself, as creating a file does: held on the
-    # folder, on one above it, or on the new folder (AC-2)
+    # Creating a folder needs write on the folder it goes in, or on the new folder, as for a file (AC-2)
     new_folder = join_child_full_path(parent.full_path, payload.name)
-    policy = Policy(
-        user_uuid=user_uuid,
-        instance_uuid=instance_uuid,
-        resource=resource_for_folder(payload.bucket, new_folder),
-        action="write",
+    creates_or_403(
+        policy_manager,
+        user_uuid,
+        instance_uuid,
+        resource_for_folder(payload.bucket, parent.full_path),
+        resource_for_folder(payload.bucket, new_folder),
     )
-    holds_or_403(policy_manager, policy)
 
     tree_svc = TreeService(session)
     folder = await tree_svc.create_folder(payload.bucket, payload.parent_id, payload.name)
@@ -437,20 +445,21 @@ async def ensure_folder_path(
     )
     policy_or_403(policy_manager, policy)
 
-    # Ensuring the path may create any of its folders, so each needs write on itself, as when one
-    # folder is created (AC-2). Example: "StudyA/session1" under /research/ -> /research/StudyA/,
-    # then /research/StudyA/session1/
+    # Ensuring the path may create any of its folders, each checked as when one folder is created
+    # (AC-2). Example: "StudyA/session1" under /research/ -> StudyA/ in /research/, then session1/ in
+    # /research/StudyA/
     folder_path = parent.full_path
     for segment in split_segments(payload.relative_path):
         if not segment.strip():
             continue
-        folder_path = join_child_full_path(folder_path, segment.strip())
-        holds_or_403(policy_manager, Policy(
-            user_uuid=user_uuid,
-            instance_uuid=instance_uuid,
-            resource=resource_for_folder(payload.bucket, folder_path),
-            action="write",
-        ))
+        container, folder_path = folder_path, join_child_full_path(folder_path, segment.strip())
+        creates_or_403(
+            policy_manager,
+            user_uuid,
+            instance_uuid,
+            resource_for_folder(payload.bucket, container),
+            resource_for_folder(payload.bucket, folder_path),
+        )
 
     tree_svc = TreeService(session)
     # Example:

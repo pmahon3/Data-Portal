@@ -21,8 +21,6 @@ from core.utils.policy_paths import InvalidPolicyPathError, covers, grants, is_p
 from tests.policy_check import INSTANCE, USER, granted
 
 ACTIONS = ["read", "write", "*"]
-# Not built yet: the walk counts a folder held on its own as held with all in it
-FOLDER_ON_ITS_OWN = pytest.mark.xfail(strict=True, reason="the walk counts a folder held on its own as held with everything in it")
 # Names chosen to sit close to each other: a pattern's characters, a hidden file, letter case,
 # brackets and braces that mean themselves
 NAMES = ["b", "c", "f", "g", "sub-01", "sub-02", "anat", ".hidden", "t1.nii", "T1.NII", "a?.txt",
@@ -116,7 +114,6 @@ def _assert_answers(index: PolicyIndex, policies: list[tuple[str, str]], request
     assert index.covers(request, action) is (expected is not Answer.NONE), case
 
 
-@FOLDER_ON_ITS_OWN
 def test_the_walk_answers_all_where_a_policy_grants_and_some_where_one_only_covers():
     rng = random.Random(20261208)
     answers = {answer: 0 for answer in Answer}
@@ -144,7 +141,6 @@ def test_a_file_is_reached_entirely_or_not_at_all():
         assert reach.some == frozenset(), request
 
 
-@FOLDER_ON_ITS_OWN
 def test_a_folder_on_its_own_is_held_itself_and_nothing_below_it():
     index = PolicyIndex([("b/a/", "write")])
     assert index.reach("b/a/").answer("write") is Answer.ITSELF
@@ -163,7 +159,6 @@ def test_a_pattern_held_for_two_actions_is_tried_until_both_are_found():
     assert index.reach("b/h/x.nii").answer("write") is Answer.NONE
 
 
-@FOLDER_ON_ITS_OWN
 def test_the_walk_answers_as_the_policies_do_for_paths_written_without_the_save_check():
     # Each of these is refused by the save check, but one stored another way must still be decided as
     # covers() and grants() decide it: a pattern with no literal head, a pattern and a folder with an empty

@@ -1,6 +1,7 @@
 """
-A policy path is a file ("bucket/path/file.txt"), a folder and everything in it ("bucket/folder/*"),
-everything on the storage instance ("*"), or a glob pattern: any other path with a "*"
+A policy path is a file ("bucket/path/file.txt"), a folder on its own ("bucket/folder/": the folder
+itself, nothing in it; write on it allows creating directly in it), a folder and everything in it
+("bucket/folder/*"), everything on the storage instance ("*"), or a glob pattern: any other path with a "*"
 ("bucket/folder/*.nii", "bucket/folder/**/*.nii", "study/sub-*/anat/*"). covers() says what a policy
 path covers, for model.conf and the file tree alike: a file or folder is compared as text, and a pattern
 is matched by wcmatch; in a pattern "*" is any run of characters in one name except a leading ".",
@@ -53,8 +54,9 @@ def has_matched_brackets(path: str) -> bool:
 
 
 SHAPE = (
-    "A policy path is a file (bucket/path/file.txt), a folder and everything in it (bucket/folder/*), "
-    "* for everything, or a pattern (bucket/folder/*.nii, bucket/folder/**/*.nii)."
+    "A policy path is a file (bucket/path/file.txt), a folder on its own (bucket/folder/), a folder and "
+    "everything in it (bucket/folder/*), * for everything, or a pattern (bucket/folder/*.nii, "
+    "bucket/folder/**/*.nii)."
 )
 
 
@@ -63,7 +65,8 @@ def saved_policy_path(path: str) -> str:
     Return the path to store for a new policy. Raises InvalidPolicyPathError, with the reason, for
     any other path.
 
-    Example: "/bucket/study/*" -> "bucket/study/*"; "bucket/study/.*" -> InvalidPolicyPathError
+    Example: "/bucket/study/*" -> "bucket/study/*"; "bucket/study/" -> "bucket/study/"
+    Example: "bucket/study/.*" -> InvalidPolicyPathError
     """
     if path != path.strip():
         raise InvalidPolicyPathError(f"{SHAPE} It can't start or end with a space.")
@@ -74,6 +77,12 @@ def saved_policy_path(path: str) -> str:
     if path == ALL:
         return path
     parts = path.split("/")
+    # A folder on its own ("bucket/folder/") ends in one "/" and is named in full; its parts are checked
+    # as any other path's
+    if len(parts) > 1 and parts[-1] == "":
+        if ALL in path:
+            raise InvalidPolicyPathError(f"{SHAPE} A folder on its own is named in full, with no '*'.")
+        parts = parts[:-1]
     # The form the policy form used to suggest: as a pattern it would cover only hidden files
     if ".*" in parts:
         raise InvalidPolicyPathError(
@@ -85,7 +94,7 @@ def saved_policy_path(path: str) -> str:
         )
     for part in parts:
         if part in ("", ".", ".."):
-            raise InvalidPolicyPathError(f"{SHAPE} It can't contain empty, '.' or '..' parts, or end in '/'.")
+            raise InvalidPolicyPathError(f"{SHAPE} It can't contain empty, '.' or '..' parts.")
         if ANY_DEPTH in part and part != ANY_DEPTH:
             raise InvalidPolicyPathError(
                 f"{SHAPE} '**' is a whole part of the path, as in 'folder/**/*.nii'."

@@ -245,6 +245,7 @@ classDiagram
 
     class Reach {
         +all: set
+        +itself: set
         +some: set
         +answer(action) Answer
     }

@@ -248,8 +248,8 @@ class PolicyManager:
     def answer(self, policy: Policy) -> Answer:
         """
         Return how much of the requested path the policy's action reaches: ALL (everything it names),
-        SOME (a folder leading to something held) or NONE. A path that could climb out of its folder
-        is NONE.
+        ITSELF (a folder held on its own, nothing in it), SOME (a folder leading to something held) or
+        NONE. A path that could climb out of its folder is NONE.
 
         Example: write on "bucket/a/" with only "bucket/a/b/*" held for write -> SOME
         """

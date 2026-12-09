@@ -3,9 +3,10 @@ One user's policies on one storage instance, as a map of nodes by path, so a dec
 per folder in the requested path however many policies are stored.
 
 reach() walks the requested path from the root once and says, for each action, whether the user may
-act on ALL of what the path names, on SOME of it (a folder that leads to something held), or on NONE.
-grants() is ALL and covers() is ALL or SOME: what policy_paths.grants() and covers() say over each of
-the user's policies in turn. A pattern is still decided by policy_paths; the map only picks the
+act on ALL of what the path names (a file, or a folder and everything in it), on the folder ITSELF only
+(a folder held on its own, "b/f/"), on SOME of it (a folder that leads to something held), or on NONE.
+grants() is ALL or ITSELF and covers() anything but NONE: what policy_paths.grants() and covers() say
+over each of the user's policies in turn. A pattern is still decided by policy_paths; the map only picks the
 patterns that could apply.
 
 Design: DS-policy-index. Requirements: AC-1, AC-5, AC-11 (docs/requirements/access-control.md).
@@ -13,7 +14,7 @@ Design: DS-policy-index. Requirements: AC-1, AC-5, AC-11 (docs/requirements/acce
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Set
 from enum import Enum
 
 from core.utils import policy_paths
@@ -22,6 +23,9 @@ from core.utils.policy_paths import ALL, is_pattern
 # Characters that can make a part of a pattern match something other than itself. A "\" is counted too:
 # a pattern's head stopping early only costs a little speed, one running on too far would deny.
 WILDCARDS = "*?[\\"
+
+# What a walk finds on the folder itself or on some of it when it finds nothing there (always, for a file)
+NOTHING: frozenset[str] = frozenset()
 
 
 def folders_of(path: str) -> list[str]:
@@ -58,29 +62,34 @@ class Answer(Enum):
     """How much of what a requested path names an action reaches."""
 
     ALL = "all"
+    # The folder itself, held on its own: nothing in it
+    ITSELF = "itself"
     SOME = "some"
     NONE = "none"
 
 
 class Reach:
     """
-    What one walk found for a requested path: the policy actions held on all of what it names, and
-    those held on some of it only. A policy for "*" counts for every action.
+    What one walk found for a requested path: the policy actions held on all of what it names, on the
+    folder itself only, and on some of it only. A policy for "*" counts for every action.
 
     Example: with only "b/f/*" held for read, reach("b/") answers SOME for read and NONE for write
     """
 
-    __slots__ = ("all", "some")
+    __slots__ = ("all", "itself", "some")
 
-    def __init__(self, held_all: set[str], held_some: set[str]):
+    def __init__(self, held_all: set[str], held_itself: Set[str], held_some: Set[str]):
         self.all = held_all
+        self.itself = held_itself
         self.some = held_some
 
     def answer(self, action: str) -> Answer:
-        """Return ALL, SOME or NONE for an action."""
+        """Return ALL, ITSELF, SOME or NONE for an action."""
         allowed_by = _actions(action)
         if not self.all.isdisjoint(allowed_by):
             return Answer.ALL
+        if not self.itself.isdisjoint(allowed_by):
+            return Answer.ITSELF
         if not self.some.isdisjoint(allowed_by):
             return Answer.SOME
         return Answer.NONE
@@ -89,8 +98,9 @@ class Reach:
 class Node:
     """
     What the user holds at one path: ``subtree``, actions on everything below this folder ("b/f/*", or
-    "*" at the root); ``exact``, on the path itself (a file); ``below``, actions for which something is
-    held at or further down; ``patterns``, the patterns whose head is this folder, each with its actions.
+    "*" at the root); ``exact``, on the path itself (a file, or a folder on its own); ``below``, actions
+    for which something is held at or further down; ``patterns``, the patterns whose head is this
+    folder, each with its actions.
     """
 
     __slots__ = ("subtree", "exact", "below", "patterns")
@@ -154,6 +164,7 @@ class PolicyIndex:
         allowed_by = None if action is None else _actions(action)
         is_folder = path.endswith("/")
         held_all: set[str] = set()
+        held_itself: set[str] = set()
         held_some: set[str] = set()
         key = ""
         end = -1
@@ -164,16 +175,20 @@ class PolicyIndex:
             held_all |= node.subtree
             at_path = key == path
             if at_path:
-                held_all |= node.exact
                 # Taken before the patterns: a pattern filed at the folder itself is then already found
                 if is_folder:
+                    # A folder held on its own is held itself, not with what's in it
+                    held_itself |= node.exact
                     held_some |= node.below
+                else:
+                    held_all |= node.exact
             for pattern, actions in node.patterns.items():
                 if allowed_by is not None and actions.isdisjoint(allowed_by):
                     continue
                 if is_folder:
                     # A pattern covers files only: a folder leads to some of its files or to none
-                    if not actions <= held_all | held_some and policy_paths.leads_to(path, pattern):
+                    found = held_all | held_itself | held_some
+                    if not actions <= found and policy_paths.leads_to(path, pattern):
                         held_some |= actions
                 elif not actions <= held_all and policy_paths.grants(pattern, path):
                     held_all |= actions
@@ -184,12 +199,14 @@ class PolicyIndex:
                 key = path
             else:
                 key = path[: end + 1]
-        return Reach(held_all, held_some - held_all)
+        if not held_itself and not held_some:
+            return Reach(held_all, NOTHING, NOTHING)
+        return Reach(held_all, held_itself - held_all, held_some - held_all - held_itself)
 
     def covers(self, request: str, action: str) -> bool:
         """
-        Return whether a policy for ``action``, or for every action ("*"), covers the request: ALL or
-        SOME, what policy_paths.covers() says over each of the user's policies in turn.
+        Return whether a policy for ``action``, or for every action ("*"), covers the request: anything
+        but NONE, what policy_paths.covers() says over each of the user's policies in turn.
 
         Example: ("b/", "read") with only "b/f/*" held for read -> True: the folder leads to it
         """
@@ -197,11 +214,11 @@ class PolicyIndex:
 
     def grants(self, request: str, action: str) -> bool:
         """
-        Return whether a held policy grants the requested path itself: ALL.
+        Return whether a held policy grants the requested path itself: ALL or ITSELF.
 
         Example: ("b/f/a/x.nii", "read") with "b/f/*" held for read -> True; ("b/", "read") -> False
         """
-        return self.reach(request, action).answer(action) is Answer.ALL
+        return self.reach(request, action).answer(action) in (Answer.ALL, Answer.ITSELF)
 
 
 def _actions(action: str) -> tuple[str, ...]:

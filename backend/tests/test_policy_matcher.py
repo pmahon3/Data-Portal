@@ -23,13 +23,10 @@ import pytest
 from core.services.policies.models import Policy
 from policy_check import INSTANCE, USER, allowed, manager
 
-# Not built yet: a folder on its own can't be saved as a permission
-FOLDER_ON_ITS_OWN = pytest.mark.xfail(strict=True, reason="a folder on its own (bucket/folder/) can't be saved as a permission")
-
 # A folder on its own ("bucket/f/") is held on the folder itself: nothing inside it, at any depth
 FOLDER_ITSELF = [
-    pytest.param(["bucket/f/"], "bucket/f/", True, id="a folder on its own covers the folder", marks=FOLDER_ON_ITS_OWN),
-    pytest.param(["bucket/f/"], "bucket/", True, id="the folders above lead to it", marks=FOLDER_ON_ITS_OWN),
+    pytest.param(["bucket/f/"], "bucket/f/", True, id="a folder on its own covers the folder"),
+    pytest.param(["bucket/f/"], "bucket/", True, id="the folders above lead to it"),
     pytest.param(["bucket/f/"], "bucket/f/a.txt", False, id="it covers no file inside"),
     pytest.param(["bucket/f/"], "bucket/f/sub/", False, id="it covers no folder inside"),
     pytest.param(["bucket/f/"], "bucket/f/sub/a.txt", False, id="it covers nothing deeper"),

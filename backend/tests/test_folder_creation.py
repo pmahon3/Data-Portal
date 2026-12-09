@@ -25,9 +25,6 @@ from test_folder_operation_checks import endpoint
 from policy_check import granted
 
 ALICE = {"preferred_username": "alice"}
-# Not built yet: a folder held on its own doesn't let the user create in it
-FOLDER_ON_ITS_OWN = pytest.mark.xfail(strict=True, reason="a folder held on its own doesn't let the user create in it")
-
 
 class MakingTree:
     """Records the folders the endpoints create under /a/."""
@@ -93,7 +90,7 @@ def ensured(making, grant: tuple[str, str], relative_path: str = "new/deeper") -
     ("write", "bucket/a/new/*"),
     ("write", "bucket/a/new/"),
     # The folder it's created in, held on its own
-    pytest.param(("write", "bucket/a/"), marks=FOLDER_ON_ITS_OWN),
+    ("write", "bucket/a/"),
 ])
 def test_write_on_the_new_folder_or_where_it_goes_allows_creating_it(making, grant):
     assert created(making, grant)
@@ -122,7 +119,6 @@ def test_write_on_every_folder_of_a_path_allows_ensuring_it(making, grant):
     assert ensured(making, grant)
 
 
-@FOLDER_ON_ITS_OWN
 def test_a_folder_held_on_its_own_allows_ensuring_one_level_in_it(making):
     assert ensured(making, ("write", "bucket/a/"), "new")
 

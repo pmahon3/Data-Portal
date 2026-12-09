@@ -38,6 +38,10 @@ def literal(path: str) -> str | None:
         stem, wildcard = path[: path.rindex("/") + 1], "*"
     if PATTERN_CHARACTERS & set(stem):
         return None
+    # A bare folder ("bucket/folder/") stored before the conversion may have been meant as the folder and
+    # everything in it: a person decides whether it becomes that or the folder on its own
+    if not wildcard and stem.endswith("/"):
+        return None
     try:
         # A converted path must be one a new policy could be saved with
         return saved_policy_path(stem + wildcard)
