@@ -29,8 +29,10 @@ tree authorization behavior.
 | `POST` | `/api/tree/folders/ensure-path` | Create a nested folder path if it does not exist. Each folder it creates is checked as when one folder is created: write on the folder it goes in, or on the new folder. |
 | `GET` | `/api/tree/dashboard/{instance_uuid}` | Return the complete authorized tree for one `access` type: `read`, `write`, or `delete`. |
 | `GET` | `/api/tree/dashboard/{instance_uuid}/children` | Lazy-load roots or children for one `access` type. Pass `parent_id` to load a folder. |
-| `POST` | `/api/tree/files/upload/init` | Create a pending file record and return a presigned upload URL. |
-| `POST` | `/api/tree/files/upload/complete` | Verify the upload and finalize its PostgreSQL metadata. |
+| `POST` | `/api/tree/files/upload/init` | Create a pending file record and return a presigned upload URL. Needs write on the file, or on its folder held on its own (`bucket/folder/`) for a new file only: no finished upload at that key, and storage answering HEAD with 404 (503 if storage can't say). |
+| `POST` | `/api/tree/files/upload/complete` | Verify the upload and finalize its PostgreSQL metadata. Needs write on the file or on its folder held on its own. |
+| `POST` | `/api/tree/folders/upload/init` | Create the folder and pending file records for a folder upload and return a presigned URL per file. Every file is checked before anything is created, as for one file; the folders it creates on the way need no further check. |
+| `POST` | `/api/tree/folders/upload/complete` | Finish many files of a folder upload; each needs write on the file or on its folder held on its own. |
 | `GET` | `/api/tree/files/{file_id}/download-url` | Return a presigned download URL. Requires `instance_name`. |
 | `DELETE` | `/api/tree/files/{file_id}` | Delete a file from object storage and PostgreSQL. Requires `instance_name`. |
 | `DELETE` | `/api/tree/folders/{folder_id}` | Delete a folder subtree from object storage and PostgreSQL. Requires `instance_name` and `bucket`. |

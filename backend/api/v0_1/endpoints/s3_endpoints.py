@@ -24,6 +24,7 @@ from core.services.injectors import get_instance_manager, get_policy_manager, ge
 from core.services.instances import AbstractInstanceManager
 from core.services.policies import PolicyManager
 from core.utils.policy_index import Answer
+from core.utils.policy_paths import is_safe_request_path
 from core.services.policies import Policy
 from core.services.users import AbstractUserManager
 from core.services.filetree.models.file import File
@@ -222,6 +223,59 @@ def creates_or_403(policy_manager: PolicyManager, user_uuid, instance_uuid, cont
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
 
 
+def upload_route(policy_manager: PolicyManager, user_uuid, instance_uuid, resource: str) -> str | None:
+    """Return how the user may upload a file (a resource): "file", write on the file itself, which may
+    replace it; "folder", write on the folder it goes in, held on its own, which may only create it; or
+    None.
+
+    Example: "bucket/a/x.txt" with write on "bucket/a/x.txt" or "bucket/a/*" -> "file"; on "bucket/a/"
+    -> "folder"; on "bucket/" -> None
+    """
+    if not is_safe_request_path(resource):
+        return None
+    if policy_manager.validate_policy(Policy(user_uuid=user_uuid, instance_uuid=instance_uuid, resource=resource,
+                                             action="write")):
+        return "file"
+    folder = resource.rsplit("/", 1)[0] + "/"
+    held = policy_manager.answer(Policy(user_uuid=user_uuid, instance_uuid=instance_uuid, resource=folder,
+                                        action="write"))
+    # Held on the folder with everything in it is held on the file, found above
+    if held is Answer.ITSELF:
+        return "folder"
+    return None
+
+
+def is_stored(agent, resource: str) -> bool:
+    """Return whether storage holds an object at a resource; raise 503 if it can't say (fails closed).
+
+    Example: a key nobody has uploaded -> False (storage answers HEAD with 404)
+    """
+    try:
+        agent.get_object_metadata(resource)
+    except Exception as error:
+        response = getattr(error, "response", None) or {}
+        if (response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404
+                or response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound")):
+            return False
+        logger.warning("Couldn't check whether %s is in storage: %s", resource, error)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Couldn't check whether the file is already in storage")
+    return True
+
+
+def denied_or_403(denied: list[str], keys: list[str], labels: dict[str, str] | None = None) -> None:
+    """Raise 403 naming the denied keys (at most 20, by their labels) if there are any."""
+    if denied:
+        shown = [(labels or {}).get(key, key) for key in denied]
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "message": f"Access denied by policy for {len(denied)} of {len(keys)} file(s).",
+                "denied": shown[:20],
+            },
+        )
+
+
 def keys_or_403(
     policy_manager: PolicyManager,
     user_uuid,
@@ -246,15 +300,7 @@ def keys_or_403(
             action=action,
         ))
     ]
-    if denied:
-        shown = [(labels or {}).get(key, key) for key in denied]
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "message": f"Access denied by policy for {len(denied)} of {len(keys)} file(s).",
-                "denied": shown[:20],
-            },
-        )
+    denied_or_403(denied, keys, labels)
 
 
 def get_instance_agent(instance_manager: AbstractInstanceManager, instance_name: str):
@@ -528,11 +574,6 @@ async def folder_upload_init(
     relative_path_by_key = {file["key"]: file["relative_path"] for file in planned_files}
     keys = list(relative_path_by_key.keys())
 
-    # The folder check above doesn't cover every file: check write on each target key,
-    # including files this upload would replace, before creating anything.
-    keys_or_403(policy_manager, user_uuid, instance_uuid, payload.bucket, keys, "write",
-                labels=relative_path_by_key)
-
     # Find existing completed files that this upload would conflict with.
     existing_files = list((await session.execute(
         select(File).where(
@@ -542,6 +583,18 @@ async def folder_upload_init(
         )
     )).scalars().all())
     existing_file_keys = {file.key for file in existing_files}
+
+    # The folder check above doesn't cover every file: check write on each target key before creating
+    # anything. Write on the file may replace it; write on its folder held on its own only creates it,
+    # so such a file mustn't be there, finished or in storage (one HEAD each) (AC-2)
+    routes = {key: upload_route(policy_manager, user_uuid, instance_uuid, resource_for_key(payload.bucket, key))
+              for key in keys}
+    denied = [key for key in keys
+              if routes[key] is None or (routes[key] == "folder" and key in existing_file_keys)]
+    if not denied:
+        denied = [key for key in keys
+                  if routes[key] == "folder" and is_stored(agent, resource_for_key(payload.bucket, key))]
+    denied_or_403(denied, keys, relative_path_by_key)
 
     conflicts = [
         FolderUploadConflictOut(
@@ -666,15 +719,11 @@ async def folder_upload_complete(
             ))
             continue
 
-        policy = Policy(
-            user_uuid=user_uuid,
-            instance_uuid=instance_uuid,
-            resource=resource_for_key(file.bucket, file.key),
-            action="write",
-        )
         try:
-            # Make sure the user can still write this file key.
-            policy_or_403(policy_manager, policy)
+            # Make sure the user can still write this file key, or create it in its folder: finishing
+            # writes no bytes, and a storage event may have finished it first
+            if upload_route(policy_manager, user_uuid, instance_uuid, resource_for_key(file.bucket, file.key)) is None:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
             if file.status == "complete":
                 already_complete_file_ids.append(file.id)
             elif FOLDER_UPLOAD_SKIP_HEAD_CHECK:
@@ -766,8 +815,11 @@ async def upload_init(
     tree_svc = TreeService(session)
     folder, key = await tree_svc.build_key(payload.bucket, payload.folder_id, payload.filename)
 
-    policy = Policy(user_uuid=user_uuid, instance_uuid=instance_uuid, resource=resource_for_key(payload.bucket, key), action="write")
-    policy_or_403(policy_manager, policy)
+    # Write on the file may replace it; write on its folder held on its own only creates it (AC-2)
+    resource = resource_for_key(payload.bucket, key)
+    route = upload_route(policy_manager, user_uuid, instance_uuid, resource)
+    if route is None or (route == "folder" and is_stored(agent, resource)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
 
     file_svc = FileService(session)
     try:
@@ -801,9 +853,10 @@ async def upload_complete(
     if not file:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
 
-    policy = Policy(user_uuid=user_uuid, instance_uuid=instance_uuid, resource=resource_for_key(file.bucket,
-                                                                                                file.key), action="write")
-    policy_or_403(policy_manager, policy)
+    # Write on the file, or on its folder held on its own: finishing writes no bytes, and a storage event
+    # may have finished it first
+    if upload_route(policy_manager, user_uuid, instance_uuid, resource_for_key(file.bucket, file.key)) is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
 
     head = agent.get_object_metadata(resource_for_key(file.bucket, file.key))
     await file_svc.update_from_head(file, head)

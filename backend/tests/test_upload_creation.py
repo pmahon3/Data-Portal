@@ -27,9 +27,6 @@ from policy_check import granted
 
 ALICE = {"preferred_username": "alice"}
 
-# Not built yet: write on a folder held on its own doesn't let the user upload a new file in it
-NEW_FILE_IN_FOLDER = pytest.mark.xfail(strict=True, reason="write on a folder held on its own doesn't allow uploading a new file in it")
-
 
 def missing(resource):
     raise ClientError({"Error": {"Code": "404", "Message": "Not Found"}, "ResponseMetadata": {"HTTPStatusCode": 404}}, "HeadObject")
@@ -166,7 +163,6 @@ def folder_uploaded(uploading, grant, paths, on_conflict="error", complete_rows=
 # One file
 
 
-@NEW_FILE_IN_FOLDER
 def test_write_on_a_folder_held_on_its_own_allows_uploading_a_new_file_in_it(uploading):
     assert uploaded(uploading, ("write", "bucket/a/"))
     assert uploading[0].asked == ["bucket/a/x.txt"]
@@ -206,7 +202,6 @@ def test_write_on_something_else_does_not_allow_uploading(uploading, grant):
     assert not uploaded(uploading, grant)
 
 
-@NEW_FILE_IN_FOLDER
 @pytest.mark.parametrize("status", ["pending", "complete"], ids=["pending", "completed first by a storage event"])
 def test_write_on_a_folder_held_on_its_own_allows_finishing_an_upload_in_it(uploading, status):
     storage, users, instances = uploading
@@ -228,7 +223,6 @@ def test_write_on_a_folder_above_held_on_its_own_does_not_allow_finishing_an_upl
 # A folder upload
 
 
-@NEW_FILE_IN_FOLDER
 def test_write_on_a_folder_held_on_its_own_allows_uploading_new_files_in_it_by_folder_upload(uploading):
     assert folder_uploaded(uploading, ("write", "bucket/a/"), ["x.txt", "y.txt"])
     assert sorted(uploading[0].asked) == ["bucket/a/x.txt", "bucket/a/y.txt"]
@@ -254,7 +248,6 @@ def test_a_pattern_allows_a_folder_upload_into_subfolders_that_are_not_there_yet
     assert uploading[0].asked == []
 
 
-@NEW_FILE_IN_FOLDER
 def test_write_on_a_folder_held_on_its_own_allows_finishing_a_folder_upload_in_it(uploading):
     storage, users, instances = uploading
     storage.head = stored
