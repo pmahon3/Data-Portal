@@ -1,12 +1,12 @@
 import os
 from uuid import UUID
 
-from casbin import Enforcer
 from casbin_pymongo_adapter import Adapter
 import casbin.util
 
 from core.db import get_mongo_database
 from core.services.policies.models import Policy, Agreement
+from core.services.policies.casbin.narrowed_enforcer import NarrowedEnforcer
 from core.utils.policy_paths import covers, is_safe_request_path
 
 
@@ -17,7 +17,7 @@ class CasbinPolicyManager:
     Class that provides methods for managing user policies and permissions.
 
     Attributes:
-        enforcer (Enforcer): An instance of the Enforcer class for enforcing access control policies. Uses casbin-pymongo adapter
+        enforcer (NarrowedEnforcer): Casbin's Enforcer, deciding each check over the policies on the request's path. Uses casbin-pymongo adapter
         _actions (list): A list of actions that can be performed on resources.
     """
 
@@ -36,7 +36,7 @@ class CasbinPolicyManager:
         adapter = Adapter(client=database.client, db_name=database.name)
 
         # Pass the adapter to the Enforcer so it owns policy persistence
-        self.enforcer = Enforcer(os.environ['ENFORCER_MODEL'], adapter, enable_log=False)
+        self.enforcer = NarrowedEnforcer(os.environ['ENFORCER_MODEL'], adapter, enable_log=False)
         # model.conf's matcher calls covers(): without it every check raises
         self.enforcer.add_function("covers", covers)
         self.enforcer.enable_auto_save(True)
@@ -220,23 +220,17 @@ class CasbinPolicyManager:
         user_uuid_str = str(user_uuid)
         instance_uuid_str = str(instance_uuid)
         
-        # Get all policies for the user and instance
-        policies = self.enforcer.get_filtered_policy(0, user_uuid_str, instance_uuid_str)
-        
-        allowed_actions = set()
         if not is_safe_request_path(resource):
             return []
-
-        for p in policies:
-            p_sub, p_dom, p_obj, p_act = p[0], p[1], p[2], p[3]
-            
-            # The rule model.conf's matcher calls
-            if covers(resource, p_obj):
-                # The policy's action, or every action for "*"
-                for action in actions_to_check:
-                    if p_act in (action, "*"):
-                        allowed_actions.add(action)
-                        
+        # Each action from the user's policies on the resource's path for it: the rule model.conf's
+        # matcher calls, stopping at the first policy that covers
+        policies = self.enforcer.user_policies(user_uuid_str, instance_uuid_str)
+        allowed_actions = set()
+        for action in actions_to_check:
+            for p in policies.candidates(resource, action):
+                if covers(resource, p[2]):
+                    allowed_actions.add(action)
+                    break
         return list(allowed_actions)
 
     def create_agreement(self, agreement: Agreement) -> bool:

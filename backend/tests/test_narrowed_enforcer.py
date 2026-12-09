@@ -311,10 +311,6 @@ def _timed(seconds: float, steps) -> tuple[float, int]:
     return time.perf_counter() - start, count
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Casbin's matcher tries every stored policy, everyone's, on each check (about 16 ms with 10,000 "
-    "stored), and the file tree reads every stored policy for each entry"
-))
 def test_a_decision_stays_within_the_targets_with_thousands_held_and_ten_thousand_stored():
     # AC-11 (proposed targets): one check under 1 ms and a 10,000-entry listing under 200 ms, for a user
     # holding thousands of permissions. Not asserted here: 100,000 files in under 1 s, which one check per
