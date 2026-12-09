@@ -137,3 +137,54 @@ def test_a_folder_held_on_its_own_does_not_allow_ensuring_two_levels_in_it(makin
 ])
 def test_write_on_only_part_of_a_path_does_not_allow_ensuring_it(making, grant):
     assert not ensured(making, grant)
+
+
+# Not built yet: ensuring a path checks the folders that already exist as if it created them
+EXISTING_CHECKED = pytest.mark.xfail(strict=True, reason="ensuring a path checks folders that already exist as if it created them")
+
+
+class FoldersExist(Session):
+    """The session, with some folders of the path already there."""
+
+    def __init__(self, folder_path, existing_folders):
+        super().__init__(folder_path)
+        self.existing_folders = list(existing_folders)
+
+    async def execute(self, statement):
+        description = statement.column_descriptions[0]
+        if description.get("entity") is endpoint.Folder and description["name"] == "full_path":
+            rows = self.existing_folders
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: rows))
+        return await super().execute(statement)
+
+
+def ensured_in(making, grant: tuple[str, str], relative_path: str, existing_folders: list[str]) -> bool:
+    """As ensured(), with the given folders already there."""
+    _agent, users, instances = making
+    payload = endpoint.EnsureFolderPathIn(instance_name="qa", bucket=BUCKET, parent_id=1, relative_path=relative_path)
+    session = FoldersExist("/a/", existing_folders)
+    call = endpoint.ensure_folder_path(payload, ALICE, session, users, granted(grant), instances)
+    try:
+        asyncio.run(call)
+    except HTTPException as error:
+        assert error.status_code == 403
+        assert MakingTree.made == []
+        return False
+    assert MakingTree.made == [relative_path]
+    return True
+
+
+@EXISTING_CHECKED
+def test_ensuring_a_path_checks_only_the_folders_it_creates(making):
+    # /a/b/ and /a/b/c/ are there: only d is created, in /a/b/c/, which the user holds on its own
+    assert ensured_in(making, ("write", "bucket/a/b/c/"), "b/c/d", ["/a/b/", "/a/b/c/"])
+
+
+def test_a_folder_that_is_there_does_not_allow_creating_beside_it(making):
+    # /a/b/ is there, /a/x/ isn't: x is created in /a/, which the user doesn't hold
+    assert not ensured_in(making, ("write", "bucket/a/b/"), "x", ["/a/b/"])
+
+
+def test_a_missing_folder_above_a_held_one_is_still_checked(making):
+    # Nothing is there: b would be created in /a/, which the user doesn't hold
+    assert not ensured_in(making, ("write", "bucket/a/b/c/"), "b/c/d", [])
