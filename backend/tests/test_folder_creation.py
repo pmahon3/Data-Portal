@@ -183,3 +183,15 @@ def test_a_folder_that_is_there_does_not_allow_creating_beside_it(making):
 def test_a_missing_folder_above_a_held_one_is_still_checked(making):
     # Nothing is there: b would be created in /a/, which the user doesn't hold
     assert not ensured_in(making, ("write", "bucket/a/b/c/"), "b/c/d", [])
+
+
+# Not built yet: ensuring a path reveals that a folder is there to a user who can't see it
+EXISTENCE_SHOWN = pytest.mark.xfail(strict=True, reason="ensuring a path succeeds on a folder that's there though the user may not see it")
+
+
+@EXISTENCE_SHOWN
+def test_ensuring_a_folder_that_is_there_needs_write_that_reaches_it(making):
+    # Write on one file in /a/ only: /a/b/ is there, but the user may neither create nor see it, so the
+    # answer must be the same as when it isn't there
+    assert not ensured_in(making, ("write", "bucket/a/x.txt"), "b", ["/a/b/"])
+    assert not ensured_in(making, ("write", "bucket/a/x.txt"), "b", [])
