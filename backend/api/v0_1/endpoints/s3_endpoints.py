@@ -445,21 +445,34 @@ async def ensure_folder_path(
     )
     policy_or_403(policy_manager, policy)
 
-    # Ensuring the path may create any of its folders, each checked as when one folder is created
-    # (AC-2). Example: "StudyA/session1" under /research/ -> StudyA/ in /research/, then session1/ in
+    # Each folder the path creates is checked as when one folder is created (AC-2); those already there
+    # aren't. Example: "StudyA/session1" under /research/ with StudyA there -> session1/ in
     # /research/StudyA/
+    folder_paths = []
     folder_path = parent.full_path
     for segment in split_segments(payload.relative_path):
-        if not segment.strip():
-            continue
-        container, folder_path = folder_path, join_child_full_path(folder_path, segment.strip())
-        creates_or_403(
-            policy_manager,
-            user_uuid,
-            instance_uuid,
-            resource_for_folder(payload.bucket, container),
-            resource_for_folder(payload.bucket, folder_path),
-        )
+        if segment.strip():
+            folder_path = join_child_full_path(folder_path, segment.strip())
+            folder_paths.append(folder_path)
+    existing = set()
+    if folder_paths:
+        existing = set((await session.execute(
+            select(Folder.full_path).where(
+                Folder.bucket == payload.bucket,
+                Folder.full_path == any_(folder_paths),
+            )
+        )).scalars().all())
+    container = parent.full_path
+    for folder_path in folder_paths:
+        if folder_path not in existing:
+            creates_or_403(
+                policy_manager,
+                user_uuid,
+                instance_uuid,
+                resource_for_folder(payload.bucket, container),
+                resource_for_folder(payload.bucket, folder_path),
+            )
+        container = folder_path
 
     tree_svc = TreeService(session)
     # Example:

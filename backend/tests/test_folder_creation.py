@@ -139,10 +139,6 @@ def test_write_on_only_part_of_a_path_does_not_allow_ensuring_it(making, grant):
     assert not ensured(making, grant)
 
 
-# Not built yet: ensuring a path checks the folders that already exist as if it created them
-EXISTING_CHECKED = pytest.mark.xfail(strict=True, reason="ensuring a path checks folders that already exist as if it created them")
-
-
 class FoldersExist(Session):
     """The session, with some folders of the path already there."""
 
@@ -174,7 +170,6 @@ def ensured_in(making, grant: tuple[str, str], relative_path: str, existing_fold
     return True
 
 
-@EXISTING_CHECKED
 def test_ensuring_a_path_checks_only_the_folders_it_creates(making):
     # /a/b/ and /a/b/c/ are there: only d is created, in /a/b/c/, which the user holds on its own
     assert ensured_in(making, ("write", "bucket/a/b/c/"), "b/c/d", ["/a/b/", "/a/b/c/"])
