@@ -25,11 +25,6 @@ from test_folder_operation_checks import endpoint
 from policy_check import granted
 
 ALICE = {"preferred_username": "alice"}
-# The bug: the parent folder is checked, and a parent that only leads to the grant passes
-ACCEPTS_A_PARENT_LEADING_TO_A_GRANT = pytest.mark.xfail(
-    strict=True,
-    reason="creating a folder checks write on the parent, which passes when the parent only leads to a grant below it",
-)
 
 
 class MakingTree:
@@ -100,10 +95,10 @@ def test_write_on_the_new_folder_allows_creating_it(making, grant):
 
 
 @pytest.mark.parametrize("grant", [
-    pytest.param(("write", "bucket/a/b/c.txt"), marks=ACCEPTS_A_PARENT_LEADING_TO_A_GRANT),
-    pytest.param(("write", "bucket/a/*.nii"), marks=ACCEPTS_A_PARENT_LEADING_TO_A_GRANT),
-    pytest.param(("write", "bucket/a/b/*"), marks=ACCEPTS_A_PARENT_LEADING_TO_A_GRANT),
-    pytest.param(("write", "bucket/a/new/deeper/*"), marks=ACCEPTS_A_PARENT_LEADING_TO_A_GRANT),
+    ("write", "bucket/a/b/c.txt"),
+    ("write", "bucket/a/*.nii"),
+    ("write", "bucket/a/b/*"),
+    ("write", "bucket/a/new/deeper/*"),
     ("read", "bucket/a/*"),
     ("write", "bucket/b/*"),
 ])
@@ -121,10 +116,10 @@ def test_write_on_every_folder_of_a_path_allows_ensuring_it(making, grant):
 
 
 @pytest.mark.parametrize("grant", [
-    pytest.param(("write", "bucket/a/b/c.txt"), marks=ACCEPTS_A_PARENT_LEADING_TO_A_GRANT),
-    pytest.param(("write", "bucket/a/*.nii"), marks=ACCEPTS_A_PARENT_LEADING_TO_A_GRANT),
+    ("write", "bucket/a/b/c.txt"),
+    ("write", "bucket/a/*.nii"),
     # Holds the deepest folder but not "new", which ensuring the path may create
-    pytest.param(("write", "bucket/a/new/deeper/*"), marks=ACCEPTS_A_PARENT_LEADING_TO_A_GRANT),
+    ("write", "bucket/a/new/deeper/*"),
     ("read", "bucket/a/*"),
 ])
 def test_write_on_only_part_of_a_path_does_not_allow_ensuring_it(making, grant):

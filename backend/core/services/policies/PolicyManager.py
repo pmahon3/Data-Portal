@@ -245,6 +245,19 @@ class PolicyManager:
         # What model.conf's matcher decides, from the index instead of every stored policy (AC-11)
         return self._index(user_uuid, instance_uuid).covers(resource, action)
 
+    def answer(self, policy: Policy) -> Answer:
+        """
+        Return how much of the requested path the policy's action reaches: ALL (everything it names),
+        SOME (a folder leading to something held) or NONE. A path that could climb out of its folder
+        is NONE.
+
+        Example: write on "bucket/a/" with only "bucket/a/b/*" held for write -> SOME
+        """
+        if not is_safe_request_path(policy.resource):
+            return Answer.NONE
+        index = self._index(str(policy.user_uuid), str(policy.instance_uuid))
+        return index.reach(policy.resource, policy.action).answer(policy.action)
+
     def _index(self, user_uuid: str, instance_uuid: str) -> PolicyIndex:
         """
         Return the index of a user's policies on a storage instance. After any change to the policies

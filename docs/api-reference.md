@@ -25,8 +25,8 @@ tree authorization behavior.
 |---|---|---|
 | `GET` | `/api/tree/root` | Get a bucket root. Requires `instance_name` and `bucket` query parameters. |
 | `GET` | `/api/tree/{folder_id}` | List a folder's immediate children. Requires `instance_name` and `bucket`. |
-| `POST` | `/api/tree/folders` | Create a child folder. |
-| `POST` | `/api/tree/folders/ensure-path` | Create a nested folder path if it does not exist. |
+| `POST` | `/api/tree/folders` | Create a child folder. Needs write on the new folder: held on the parent folder, a folder above it, or the new folder itself. |
+| `POST` | `/api/tree/folders/ensure-path` | Create a nested folder path if it does not exist. Needs write on each folder of the path, as for creating one. |
 | `GET` | `/api/tree/dashboard/{instance_uuid}` | Return the complete authorized tree for one `access` type: `read`, `write`, or `delete`. |
 | `GET` | `/api/tree/dashboard/{instance_uuid}/children` | Lazy-load roots or children for one `access` type. Pass `parent_id` to load a folder. |
 | `POST` | `/api/tree/files/upload/init` | Create a pending file record and return a presigned upload URL. |
