@@ -190,13 +190,14 @@ classDiagram
 ## Policy Manager Architecture
 
 Provides a service layer for the CRUD lifecycle of policies and agreements. 
-Persistence is managed via a MongoDB Casbin adapter.
+Persistence is managed via a MongoDB Casbin adapter. Checks run Casbin's matcher over the stored
+policies on the request's path, filed by `NarrowedEnforcer`.
 Note: Agreement functionality is currently defined but not yet implemented.
 
 ```mermaid
 classDiagram
     class CasbinPolicyManager {
-        -enforcer: casbin.Enforcer
+        -enforcer: NarrowedEnforcer
         -_actions: list
         +actions : list
         +get_user_policies(user_uuid) list~Policy~
@@ -232,11 +233,23 @@ classDiagram
         <<external casbin>>
     }
 
+    class NarrowedEnforcer {
+        +enforce(sub, dom, obj, act) bool
+        +user_policies(sub, dom) UserPolicies
+        +narrowable() bool
+    }
+
+    class UserPolicies {
+        +candidates(request, action) list
+    }
+
     class MongoAdapter {
         <<external casbin-pymongo-adapter>>
     }
 
-    CasbinPolicyManager o-- Enforcer : evaluates policies with
+    CasbinPolicyManager o-- NarrowedEnforcer : evaluates policies with
+    NarrowedEnforcer --|> Enforcer : is a
+    NarrowedEnforcer ..> UserPolicies : files each user's policies in
     Enforcer o-- MongoAdapter : persists through
     CasbinPolicyManager ..> Policy : manages
     Agreement *-- Policy : contains
