@@ -491,9 +491,10 @@ async def ensure_folder_path(
     )
     policy_or_403(policy_manager, policy)
 
-    # Each folder the path creates is checked as when one folder is created (AC-2); those already there
-    # aren't. Example: "StudyA/session1" under /research/ with StudyA there -> session1/ in
-    # /research/StudyA/
+    # Each folder the path creates is checked as when one folder is created (AC-2); one already there
+    # needs write that reaches it (as browsing does), so the answer never shows a folder the user can't
+    # see. Example: "StudyA/session1" under /research/ with StudyA there -> write reaching StudyA/, then
+    # session1/ created in /research/StudyA/
     folder_paths = []
     folder_path = parent.full_path
     for segment in split_segments(payload.relative_path):
@@ -510,7 +511,14 @@ async def ensure_folder_path(
         )).scalars().all())
     container = parent.full_path
     for folder_path in folder_paths:
-        if folder_path not in existing:
+        if folder_path in existing:
+            policy_or_403(policy_manager, Policy(
+                user_uuid=user_uuid,
+                instance_uuid=instance_uuid,
+                resource=resource_for_folder(payload.bucket, folder_path),
+                action="write",
+            ))
+        else:
             creates_or_403(
                 policy_manager,
                 user_uuid,
