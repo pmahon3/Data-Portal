@@ -253,6 +253,9 @@ def is_stored(agent, resource: str) -> bool:
     try:
         agent.get_object_metadata(resource)
     except Exception as error:
+        # S3 answers 404; POSIX storage raises FileNotFoundError
+        if isinstance(error, FileNotFoundError):
+            return False
         response = getattr(error, "response", None) or {}
         if (response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404
                 or response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound")):

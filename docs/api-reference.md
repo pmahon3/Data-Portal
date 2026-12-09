@@ -26,7 +26,7 @@ tree authorization behavior.
 | `GET` | `/api/tree/root` | Get a bucket root. Requires `instance_name` and `bucket` query parameters. |
 | `GET` | `/api/tree/{folder_id}` | List a folder's immediate children. Requires `instance_name` and `bucket`. |
 | `POST` | `/api/tree/folders` | Create a child folder. Needs write on the parent folder itself (`bucket/parent/`, or held with everything in it) or on the new folder itself, as for creating a file. Write on something else in the parent isn't enough. |
-| `POST` | `/api/tree/folders/ensure-path` | Create a nested folder path if it does not exist. Each folder it creates is checked as when one folder is created: write on the folder it goes in, or on the new folder. |
+| `POST` | `/api/tree/folders/ensure-path` | Create a nested folder path if it does not exist. Each folder it creates is checked as when one folder is created: write on the folder it goes in, or on the new folder. A folder already there needs write that reaches it, as browsing does. |
 | `GET` | `/api/tree/dashboard/{instance_uuid}` | Return the complete authorized tree for one `access` type: `read`, `write`, or `delete`. |
 | `GET` | `/api/tree/dashboard/{instance_uuid}/children` | Lazy-load roots or children for one `access` type. Pass `parent_id` to load a folder. |
 | `POST` | `/api/tree/files/upload/init` | Create a pending file record and return a presigned upload URL. Needs write on the file, or on its folder held on its own (`bucket/folder/`) for a new file only: no finished upload at that key, and storage answering HEAD with 404 (503 if storage can't say). |
