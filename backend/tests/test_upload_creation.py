@@ -256,3 +256,17 @@ def test_write_on_a_folder_held_on_its_own_allows_finishing_a_folder_upload_in_i
     result = asyncio.run(endpoint.folder_upload_complete(payload, ALICE, Session("/a/"), users,
                                                         granted(("write", "bucket/a/")), instances))
     assert result.failed == []
+
+
+# Not built yet: a missing file reported as POSIX storage reports it isn't taken as missing
+POSIX_MISSING = pytest.mark.xfail(strict=True, reason="a missing file reported as FileNotFoundError is taken as storage not answering")
+
+
+def missing_on_posix(resource):
+    raise FileNotFoundError(f"No such file: {resource}")
+
+
+@POSIX_MISSING
+def test_a_new_file_reported_missing_as_posix_storage_reports_it_can_be_uploaded_through_its_folder(uploading):
+    uploading[0].head = missing_on_posix
+    assert uploaded(uploading, ("write", "bucket/a/"))
