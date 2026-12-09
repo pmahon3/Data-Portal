@@ -2,8 +2,8 @@
 """
 Which policy paths and actions can be saved
 
-Through the create-policy endpoint: a file, a folder and everything in it ("bucket/folder/*"), "*" for
-everything, or a glob pattern is saved; anything else is refused with the reason, one case per kind
+Through the create-policy endpoint: a file, a folder on its own ("bucket/folder/"), a folder and everything
+in it ("bucket/folder/*"), "*" for everything, or a glob pattern is saved; anything else is refused with the reason, one case per kind
 here. What each path grants is in test_policy_matcher.py.
 
 Casbin's MongoDB adapter joins a policy's fields with ", " and splits them again when it loads them,
@@ -19,6 +19,9 @@ from casbin.persist.adapter import load_policy_line
 
 from policy_check import MODEL, create
 
+# Not built yet: a folder on its own can't be saved as a permission
+FOLDER_ON_ITS_OWN = pytest.mark.xfail(strict=True, reason="a folder on its own (bucket/folder/) can't be saved as a permission")
+
 SAVED = [
     pytest.param("bucket/study/scan.nii.gz", "bucket/study/scan.nii.gz", id="a file"),
     pytest.param("bucket/study/*", "bucket/study/*", id="a folder and everything in it"),
@@ -27,12 +30,15 @@ SAVED = [
     pytest.param("bucket/scan (1).nii", "bucket/scan (1).nii", id="matched brackets"),
     pytest.param("bucket/f/**/*.nii", "bucket/f/**/*.nii", id="an ending at any depth"),
     pytest.param("bucket/f/scan[12]*", "bucket/f/scan[12]*", id="? and brackets in a pattern"),
+    pytest.param("bucket/study/", "bucket/study/", id="a folder on its own", marks=FOLDER_ON_ITS_OWN),
+    pytest.param("bucket/", "bucket/", id="a bucket on its own", marks=FOLDER_ON_ITS_OWN),
 ]
 
 REFUSED = [
     pytest.param("bucket/../*", "'..' parts", id="a .. part"),
     pytest.param("bucket/./a.txt", "'..' parts", id="a . part"),
-    pytest.param("bucket/study/", "end in '/'", id="an empty part or a trailing /"),
+    pytest.param("bucket/study//x.nii", "empty", id="an empty part"),
+    pytest.param("bucket/sub-*/", "named in full", id="a folder on its own with a star", marks=FOLDER_ON_ITS_OWN),
     pytest.param("", "empty", id="nothing"),
     pytest.param(" bucket/a.txt", "start or end with a space", id="a space around the path"),
     pytest.param("bucket/a, b.txt", "a comma", id="a comma"),
@@ -57,6 +63,7 @@ LOADS_BACK = [
     pytest.param("bucket/f/**/*.nii", id="an ending at any depth"),
     pytest.param("bucket/f/a[b]c[d]*", id="two pairs of brackets"),
     pytest.param("bucket/a\\b.txt", id="a backslash"),
+    pytest.param("bucket/study/", id="a folder on its own", marks=FOLDER_ON_ITS_OWN),
 ]
 
 WOULD_NOT_LOAD = [

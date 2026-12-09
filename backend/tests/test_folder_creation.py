@@ -1,12 +1,12 @@
 # backend/tests/test_folder_creation.py
 """
-Creating a folder needs write on the new folder itself, as creating a file needs write on the new file
+Creating a folder needs write on the folder it's created in, or on the new folder itself, as for a file
 
 Both create endpoints check write on the parent folder and accept a parent that only leads to something
 the user may write, so a write grant on one file, pattern or subfolder below lets the user create folders
-anywhere beside it. Creating ``new`` in ``/a/`` should need write held on ``bucket/a/new/``: through
-``bucket/a/*`` or a folder above it, or a grant on the new folder itself. Ensuring a nested path needs it
-on each folder of the path.
+anywhere beside it. Creating ``new`` in ``/a/`` should need write held on ``/a/`` itself (``bucket/a/``,
+``bucket/a/*`` or a folder above it) or on ``bucket/a/new/`` (a grant on the new folder itself). Ensuring
+a nested path needs it for each folder of the path.
 
 Calls the endpoints directly with the application's policy manager and stand-ins for the database:
 no database, Keycloak or storage needed.
@@ -25,6 +25,8 @@ from test_folder_operation_checks import endpoint
 from policy_check import granted
 
 ALICE = {"preferred_username": "alice"}
+# Not built yet: a folder held on its own doesn't let the user create in it
+FOLDER_ON_ITS_OWN = pytest.mark.xfail(strict=True, reason="a folder held on its own doesn't let the user create in it")
 
 
 class MakingTree:
@@ -89,8 +91,11 @@ def ensured(making, grant: tuple[str, str], relative_path: str = "new/deeper") -
     ("*", "bucket/a/*"),
     # A grant on the new folder itself, made before it exists, as a grant on a new file allows creating it
     ("write", "bucket/a/new/*"),
+    ("write", "bucket/a/new/"),
+    # The folder it's created in, held on its own
+    pytest.param(("write", "bucket/a/"), marks=FOLDER_ON_ITS_OWN),
 ])
-def test_write_on_the_new_folder_allows_creating_it(making, grant):
+def test_write_on_the_new_folder_or_where_it_goes_allows_creating_it(making, grant):
     assert created(making, grant)
 
 
@@ -101,6 +106,8 @@ def test_write_on_the_new_folder_allows_creating_it(making, grant):
     ("write", "bucket/a/new/deeper/*"),
     ("read", "bucket/a/*"),
     ("write", "bucket/b/*"),
+    # A folder held on its own reaches nothing deeper than its own entries
+    ("write", "bucket/"),
 ])
 def test_write_on_something_else_in_the_folder_does_not_allow_creating_a_folder(making, grant):
     assert not created(making, grant)
@@ -113,6 +120,16 @@ def test_write_on_something_else_in_the_folder_does_not_allow_creating_a_folder(
 ])
 def test_write_on_every_folder_of_a_path_allows_ensuring_it(making, grant):
     assert ensured(making, grant)
+
+
+@FOLDER_ON_ITS_OWN
+def test_a_folder_held_on_its_own_allows_ensuring_one_level_in_it(making):
+    assert ensured(making, ("write", "bucket/a/"), "new")
+
+
+def test_a_folder_held_on_its_own_does_not_allow_ensuring_two_levels_in_it(making):
+    # "deeper" would be created in /a/new/, which the user doesn't hold
+    assert not ensured(making, ("write", "bucket/a/"), "new/deeper")
 
 
 @pytest.mark.parametrize("grant", [

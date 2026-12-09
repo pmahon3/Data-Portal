@@ -2,7 +2,8 @@
 """
 What a policy path covers
 
-A policy path is a file ("bucket/folder/file.txt"), a folder and everything in it ("bucket/folder/*"),
+A policy path is a file ("bucket/folder/file.txt"), a folder on its own ("bucket/folder/": the folder,
+nothing in it), a folder and everything in it ("bucket/folder/*"),
 "*" for everything on the storage instance, or a glob pattern: any other path with a "*", where "*"
 is any run of characters within one folder or file name, "**" any number of folders, "?" one
 character and "[...]" one of the characters listed. A path without "*" is compared exactly as
@@ -21,6 +22,18 @@ import pytest
 
 from core.services.policies.models import Policy
 from policy_check import INSTANCE, USER, allowed, manager
+
+# Not built yet: a folder on its own can't be saved as a permission
+FOLDER_ON_ITS_OWN = pytest.mark.xfail(strict=True, reason="a folder on its own (bucket/folder/) can't be saved as a permission")
+
+# A folder on its own ("bucket/f/") is held on the folder itself: nothing inside it, at any depth
+FOLDER_ITSELF = [
+    pytest.param(["bucket/f/"], "bucket/f/", True, id="a folder on its own covers the folder", marks=FOLDER_ON_ITS_OWN),
+    pytest.param(["bucket/f/"], "bucket/", True, id="the folders above lead to it", marks=FOLDER_ON_ITS_OWN),
+    pytest.param(["bucket/f/"], "bucket/f/a.txt", False, id="it covers no file inside"),
+    pytest.param(["bucket/f/"], "bucket/f/sub/", False, id="it covers no folder inside"),
+    pytest.param(["bucket/f/"], "bucket/f/sub/a.txt", False, id="it covers nothing deeper"),
+]
 
 POLICY_SHAPES = [
     pytest.param(["bucket/a.txt"], "bucket/a.txt", True, id="a file covers itself"),
@@ -181,3 +194,8 @@ def test_a_character_in_a_path_without_a_star_means_itself(character):
 def test_an_action_covers_only_itself_or_everything(policy_action, request_action, expected):
     """AC-3. A permission for one action allows only that action, or every action if it is *."""
     assert allowed(["bucket/a.txt"], "bucket/a.txt", request_action, policy_action) is expected
+
+
+@pytest.mark.parametrize("policies, request_path, expected", FOLDER_ITSELF)
+def test_a_folder_on_its_own_covers_the_folder_and_nothing_in_it(policies, request_path, expected):
+    assert allowed(policies, request_path) is expected

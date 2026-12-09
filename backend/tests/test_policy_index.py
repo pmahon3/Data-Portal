@@ -1,8 +1,9 @@
 # backend/tests/test_policy_index.py
 """
 The policy manager decides from an index of each user's policies: its walk must answer ALL exactly when
-some policy grants() the request and ALL or SOME exactly when some policy covers() it, never stay out of
-date after a change, and stay fast however many are stored.
+some policy grants everything the request names (the file, or a folder and all in it), ALL or ITSELF
+exactly when some policy grants() it, and anything but NONE exactly when some policy covers() it; never
+stay out of date after a change, and stay fast however many are stored.
 
 Verifies: AC-1, AC-5, AC-11 (docs/requirements/access-control.md)
 """
@@ -12,12 +13,16 @@ import threading
 import time
 from uuid import uuid4
 
+import pytest
+
 from core.services.policies.models import Policy
 from core.utils.policy_index import Answer, PolicyIndex, head_of
-from core.utils.policy_paths import InvalidPolicyPathError, covers, grants, saved_policy_path
+from core.utils.policy_paths import InvalidPolicyPathError, covers, grants, is_pattern, saved_policy_path
 from tests.policy_check import INSTANCE, USER, granted
 
 ACTIONS = ["read", "write", "*"]
+# Not built yet: the walk counts a folder held on its own as held with all in it
+FOLDER_ON_ITS_OWN = pytest.mark.xfail(strict=True, reason="the walk counts a folder held on its own as held with everything in it")
 # Names chosen to sit close to each other: a pattern's characters, a hidden file, letter case,
 # brackets and braces that mean themselves
 NAMES = ["b", "c", "f", "g", "sub-01", "sub-02", "anat", ".hidden", "t1.nii", "T1.NII", "a?.txt",
@@ -38,6 +43,9 @@ def _random_policy(rng: random.Random) -> str | None:
         parts.append("*")
     elif shape < 0.5:
         parts.append(rng.choice(WILDS))
+    elif shape < 0.62:
+        # A folder on its own
+        parts.append("")
     path = "/".join(parts)
     try:
         return saved_policy_path(path)
@@ -72,10 +80,27 @@ def _by_grants(policies: list[tuple[str, str]], request: str, action: str) -> bo
     return False
 
 
+def _by_everything(policies: list[tuple[str, str]], request: str, action: str) -> bool:
+    """Whether some policy grants everything the request names: the file, or the folder and all in it."""
+    if not request.endswith("/"):
+        return _by_grants(policies, request, action)
+    for path, held in policies:
+        if held not in (action, "*"):
+            continue
+        if path == "*" or (path.endswith("/*") and not is_pattern(path) and request.startswith(path[:-1])):
+            return True
+    return False
+
+
 def _expected(policies: list[tuple[str, str]], request: str, action: str) -> Answer:
-    """ALL where some policy grants the request, SOME where one only covers it, NONE otherwise."""
-    if _by_grants(policies, request, action):
+    """
+    ALL where some policy grants everything the request names, ITSELF where one grants only the folder
+    itself, SOME where one only covers it, NONE otherwise.
+    """
+    if _by_everything(policies, request, action):
         return Answer.ALL
+    if _by_grants(policies, request, action):
+        return Answer.ITSELF
     if _by_covers(policies, request, action):
         return Answer.SOME
     return Answer.NONE
@@ -87,10 +112,11 @@ def _assert_answers(index: PolicyIndex, policies: list[tuple[str, str]], request
     case = (policies, request, action)
     assert index.reach(request).answer(action) is expected, case
     assert index.reach(request, action).answer(action) is expected, case
-    assert index.grants(request, action) is (expected is Answer.ALL), case
+    assert index.grants(request, action) is (expected in (Answer.ALL, Answer.ITSELF)), case
     assert index.covers(request, action) is (expected is not Answer.NONE), case
 
 
+@FOLDER_ON_ITS_OWN
 def test_the_walk_answers_all_where_a_policy_grants_and_some_where_one_only_covers():
     rng = random.Random(20261208)
     answers = {answer: 0 for answer in Answer}
@@ -108,7 +134,7 @@ def test_the_walk_answers_all_where_a_policy_grants_and_some_where_one_only_cove
                 answers[_expected(policies, request, action)] += 1
     assert sum(answers.values()) == 400 * 150 * len(ACTIONS)
     # Each answer is drawn often enough to count
-    assert min(answers.values()) > 10_000, answers
+    assert min(answers.values()) > 1_000, answers
 
 
 def test_a_file_is_reached_entirely_or_not_at_all():
@@ -116,6 +142,16 @@ def test_a_file_is_reached_entirely_or_not_at_all():
     for request in ["b/f/x.nii", "b/g/x.nii", "b/g/x.txt", "b/h/x.nii", "b/h/y.nii", "b/sub-01/a/x", "b/x"]:
         reach = index.reach(request)
         assert reach.some == frozenset(), request
+
+
+@FOLDER_ON_ITS_OWN
+def test_a_folder_on_its_own_is_held_itself_and_nothing_below_it():
+    index = PolicyIndex([("b/a/", "write")])
+    assert index.reach("b/a/").answer("write") is Answer.ITSELF
+    assert index.reach("b/").answer("write") is Answer.SOME
+    for request in ["b/a/x.txt", "b/a/sub/", "b/a/sub/x.txt", "b/b/"]:
+        assert index.reach(request).answer("write") is Answer.NONE, request
+    assert index.grants("b/a/", "write") and not index.grants("b/a/x.txt", "write")
 
 
 def test_a_pattern_held_for_two_actions_is_tried_until_both_are_found():
@@ -127,11 +163,12 @@ def test_a_pattern_held_for_two_actions_is_tried_until_both_are_found():
     assert index.reach("b/h/x.nii").answer("write") is Answer.NONE
 
 
+@FOLDER_ON_ITS_OWN
 def test_the_walk_answers_as_the_policies_do_for_paths_written_without_the_save_check():
     # Each of these is refused by the save check, but one stored another way must still be decided as
-    # covers() and grants() decide it: a pattern with no literal head, a folder path stored without its
-    # "*", a pattern and a folder with an empty part
-    policies = [("*/raw/*", "read"), ("b/a?.txt", "read"), ("b/f/", "write"), ("b//x.nii", "read"),
+    # covers() and grants() decide it: a pattern with no literal head, a pattern and a folder with an empty
+    # part
+    policies = [("*/raw/*", "read"), ("b/a?.txt", "read"), ("b//x.nii", "read"),
                 ("b/f/**/*.nii", "read"), ("b/[ab]*/x", "read"), ("b//g/*.nii", "write"), ("c//*", "delete")]
     requests = ["b/", "b/f/", "b/a?.txt", "b/ab.txt", "c/raw/x.nii", "c/", "c/raw/", "b//x.nii", "b//",
                 "b/f/x.nii", "b/f/g/h/x.nii", "b/f/g/", "b/a/x", "b/a/", "b/c/x", "b//g/", "b//g/x.nii",

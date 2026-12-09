@@ -24,6 +24,8 @@ def conversion():
     ("/bucket/folder/.*", "bucket/folder/*"),
     ("*", "*"),
     ("bucket/folder/*", "bucket/folder/*"),
+    # A bare folder meant something else under the old matcher: a person decides what it becomes
+    ("bucket/folder/", None),
 ])
 def test_stored_paths_are_rewritten_or_left_for_a_person(stored, converted):
     assert conversion().literal(stored) == converted
