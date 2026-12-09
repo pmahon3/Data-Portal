@@ -297,6 +297,31 @@ the number stored; a rebuild grows with the number stored. Timing test: `tests/t
 against AC-11's targets. 0 different decisions from `covers()` over every policy in 9,000,000
 compared.
 
+**Third option: Casbin's matcher over the policies on the request's path.** Shown on branch
+`perf/casbin-narrowed`, on top of !175's, for keeping Casbin deciding. `NarrowedEnforcer`, a Casbin
+`Enforcer`, files each user's policies on one instance by path, action and (patterns) the file ending
+they need, beside Casbin's store, and hands Casbin's own `enforce_ex` only the policies that could cover
+the request: those filed at the request and the folders above it, and for a folder those filed below it.
+`model.conf`, the adapter and the endpoints don't change; the file tree reads the same filing. Any
+change to the store drops the filing. If `model.conf`'s matcher stops being a top-level `&&` of
+`r.sub == p.sub`, `r.dom == p.dom` and `covers(r.obj, p.obj)` with an allow-only effect, every check
+walks every stored policy again.
+
+**Scale.** In the backend container, 10,000 stored:
+- One check takes 16 µs, whether 5 or 3,000 are held, at any depth up to 50, and with 100,000 stored.
+- A 10,000-entry file listing takes 0.07 to 0.13 s.
+- 100,000 files take 1.65 s, one Casbin check per file, so AC-11's 1 s isn't met. Meeting it needs
+  fewer checks per request ([AC-16](../requirements/access-control.md#ac-16), AC-FOLDER-OPS).
+- 10,000 folder entries under pattern grants take 0.26 s, the cost of `covers()`' "leads to".
+- Many patterns on one folder that need the same file ending are each tried: 7.5 ms a denied check at
+  1,000.
+- The first check after any change takes 3 to 13 ms (24 ms at 100,000 stored), since every change files
+  all stored policies again.
+- Memory per user checked since the last change: one entry per policy they hold, per action and file
+  ending.
+- Timing test: `tests/test_narrowed_enforcer.py`, against the check and listing targets. 0 different
+  decisions from a plain Casbin enforcer in 2,400,000 random checks with changes between them.
+
 ## Data standards and notifications
 
 ### <a id="ds-standard-seam"></a>DS-standard-seam. One validation seam
