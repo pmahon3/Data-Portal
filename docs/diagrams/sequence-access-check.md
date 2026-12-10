@@ -52,9 +52,10 @@ sequenceDiagram
     PM->>PM: _index(user, instance)
     PM->>CE: read the change count
     opt the count moved since the policies were last grouped
+        PM->>CE: touched_since(count): the users and instances the changes since then could touch
         PM->>CE: get_policy()
         CE-->>PM: every stored policy, from memory
-        PM->>PM: group them by user and instance
+        PM->>PM: read again the policies of those users and instances, dropping their indexes (every policy is grouped again at the first check, after a reload, or after a change that could touch anyone)
     end
     opt no index yet for this user and instance
         PM->>PI: PolicyIndex(the user's policies)
@@ -94,7 +95,8 @@ sequenceDiagram
     CE->>CE: _add_policy() or _remove_filtered_policy(): change the policies in memory
     CE->>DB: add_policy() or remove_filtered_policy(): save the change
     CE->>CE: add one to the change count
-    Note over PM,CE: The next check finds the count moved, groups the policies again and rebuilds the user's index.
+    CE->>CE: note the user and instance the change could touch
+    Note over PM,CE: The next check finds the count moved, reads that user's policies on that instance again and rebuilds their index.
 ```
 
 A change written straight to MongoDB, or by another backend process, isn't in this process's copy

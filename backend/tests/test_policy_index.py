@@ -194,7 +194,6 @@ def _indexes_built(monkeypatch) -> list[list[tuple[str, str]]]:
 
 
 
-@pytest.mark.xfail(strict=True, reason="any change drops every user's index, and every stored policy is grouped again")
 def test_a_change_for_another_user_leaves_this_users_index_as_it_was(monkeypatch):
     policy_manager = granted(("read", "b/f/*"))
     assert _decides(policy_manager, "b/f/x.nii")
