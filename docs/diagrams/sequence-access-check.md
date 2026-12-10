@@ -63,7 +63,7 @@ sequenceDiagram
     end
     PM->>PI: covers(path, action)
     PI->>PI: grants(path, action): walk up the path's folders, from folders_of(path), one lookup each
-    opt a pattern is filed under one of the path's folders
+    opt a pattern is filed under one of the path's folders, for the file's ending or for any
         PI->>PP: grants(pattern, path)
     end
     opt the path is a folder and nothing on its way up is held

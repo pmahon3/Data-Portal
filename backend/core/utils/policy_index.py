@@ -5,8 +5,9 @@ per folder in the requested path however many policies are stored.
 The index is the prefix tree of the policies' paths, kept as sets of prefixes, and answers covers()'s
 two questions from opposite ends of it: grants (walk up from the request: is a folder on its path
 held?) and leads_to (walk down from a folder: is anything held below it?). It only picks the policies
-that could apply; a pattern is still decided by policy_paths.grants() and leads_to(), so the index
-answers as covers() does over every policy.
+that could apply: a pattern by the folders before its first wildcard and, for a file, by the file ending
+every file it matches has. A pattern is still decided by policy_paths.grants() and leads_to(), so the
+index answers as covers() does over every policy.
 
 Requirements: AC-1, AC-5, AC-11 (docs/requirements/access-control.md).
 """
@@ -25,6 +26,9 @@ ALL = "*"
 # Characters that can make a part of a pattern match something other than itself. A "\" is counted too:
 # a pattern's head stopping early only costs a little speed, one running on too far would deny.
 WILDCARDS = "*?[\\"
+# Characters after which a pattern's last part is matched as written: the text after the last of them.
+# "]" is counted, closing "[...]"; so is "[", for one written without its "]".
+ENDING_STOPS = "*?[]\\"
 
 
 def folders_of(path: str) -> list[str]:
@@ -57,6 +61,33 @@ def head_of(pattern: str) -> str:
     return head
 
 
+def ending_of(name: str) -> str | None:
+    """
+    Return the file ending of a path's last part: the text after its last ".", or None without one.
+
+    Example: "b/f/t1.nii.gz" -> "gz"; "b/f/x." -> ""; "b/f/README" -> None
+    """
+    name = name[name.rfind("/") + 1:]
+    dot = name.rfind(".")
+    if dot == -1:
+        return None
+    return name[dot + 1:]
+
+
+def ending_needed(pattern: str) -> str | None:
+    """
+    Return the file ending every file a pattern matches has, or None if the pattern doesn't fix one. The
+    text after the last wildcard of the pattern's last part ends every name it matches, letter case
+    included (policy_paths matches with case counting), so if that text has a "." its ending is theirs.
+
+    Example: "b/**/*.nii" -> "nii"; "b/*.nii.gz" -> "gz"; "b/sub-*/x.json" -> "json"
+    Example: "b/*.[nN]ii" -> None; "b/f/x?" -> None; "b/*.tar.*" -> None
+    """
+    last = pattern[pattern.rfind("/") + 1:]
+    cut = max(last.rfind(character) for character in ENDING_STOPS)
+    return ending_of(last[cut + 1:])
+
+
 class PolicyIndex:
     """
     Decide for the policies of one user on one storage instance, given as (path, action) pairs.
@@ -71,6 +102,10 @@ class PolicyIndex:
         self._files: dict[str, set[str]] = defaultdict(set)
         self._folders: dict[str, set[str]] = defaultdict(set)
         self._patterns: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+        # Per action, the patterns again, by their head and the file ending they need (None: any)
+        self._patterns_by_ending: dict[str, dict[tuple[str, str | None], list[str]]] = defaultdict(
+            lambda: defaultdict(list)
+        )
         self._above: dict[str, set[str]] = defaultdict(set)
         self._above_patterns: dict[str, set[str]] = defaultdict(set)
         for path, action in policies:
@@ -79,6 +114,7 @@ class PolicyIndex:
             elif is_pattern(path):
                 head = head_of(path)
                 self._patterns[action][head].append(path)
+                self._patterns_by_ending[action][head, ending_needed(path)].append(path)
                 self._above_patterns[action].update(folders_of(head))
             elif path.endswith("/" + ALL):
                 self._folders[action].add(path.removesuffix(ALL))
@@ -113,14 +149,18 @@ class PolicyIndex:
             # A folder policy covers a request that starts with the folder: one of the request's own
             if not self._folders.get(held, set()).isdisjoint(folders):
                 return True
-            # A pattern can only match under its head, so only patterns filed at the request's
-            # folders are tried
-            patterns = self._patterns.get(held)
-            if patterns:
+            # A pattern can only match under its head, and only files with the ending it needs, so only
+            # patterns filed at the request's folders for its ending, or for none, are tried. A pattern
+            # grants no folder, and no request with an empty part (policy_paths.grants())
+            patterns = self._patterns_by_ending.get(held)
+            if patterns and not request.endswith("/") and "//" not in request:
+                ending = ending_of(request)
+                endings = (None,) if ending is None else (None, ending)
                 for folder in ["", *folders]:
-                    for pattern in patterns.get(folder, ()):
-                        if policy_paths.grants(pattern, request):
-                            return True
+                    for needed in endings:
+                        for pattern in patterns.get((folder, needed), ()):
+                            if policy_paths.grants(pattern, request):
+                                return True
         return False
 
     def leads_to(self, folder: str, action: str) -> bool:

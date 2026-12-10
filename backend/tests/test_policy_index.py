@@ -133,7 +133,6 @@ def _matches_tried(monkeypatch) -> list[str]:
     return tried
 
 
-@pytest.mark.xfail(strict=True, reason="every pattern filed on a file's path is tried, whatever file ending it needs")
 def test_a_file_is_tried_only_against_the_patterns_that_could_match_its_ending(monkeypatch):
     endings = ["json", "tsv", "edf", "nii.gz", "txt", "nii"]
     index = PolicyIndex([(f"b/study/**/*.{ending}", "read") for ending in endings] + [("b/study/*.[nN]ii", "read")])
