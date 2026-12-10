@@ -245,8 +245,6 @@ def test_every_kind_of_change_is_seen_at_the_next_check():
             assert _decides(policy_manager, path) is allowed, (number, path)
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError,
-                   reason="the storage routes check a folder's files one call each, building a Policy for each")
 def test_a_folder_operation_decides_its_files_in_one_call_as_one_check_each_would():
     policy_manager = granted(("read", "b/f/*"), ("read", "b/g/*.nii"), ("write", "b/h/x.txt"))
     paths = ["b/f/a.txt", "b/g/a.nii", "b/g/a.txt", "b/h/x.txt", "b/f/../h/x.txt", "b/f/", "b/zz/a", "b//f/a.txt"]

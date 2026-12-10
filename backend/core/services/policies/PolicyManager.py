@@ -323,6 +323,24 @@ class PolicyManager:
         """
         return self.enforcer.get_policy().copy()
 
+    def validate_resources(
+        self,
+        user_uuid: UUID | str,
+        instance_uuid: UUID | str,
+        resources: list[str],
+        action: str,
+    ) -> list[bool]:
+        """
+        Return validate_policy's answer for each resource, for one user, storage instance and action: the
+        storage routes' check on every file a folder operation touches, with the user and instance read,
+        and their index found, once for all of them rather than once per file.
+
+        Example: (user, instance, ["b/f/a.nii", "b/g/a.nii"], "read") with only "b/f/*" held -> [True, False]
+        """
+        # As a Policy reads them, so the same user and instance are looked up as validate_policy's
+        index = self._index(str(UUID(str(user_uuid))), str(UUID(str(instance_uuid))))
+        return [is_safe_request_path(resource) and index.covers(resource, action) for resource in resources]
+
     def _index(self, user_uuid: str, instance_uuid: str) -> PolicyIndex:
         """
         Return the index of a user's policies on a storage instance. After a change, the policies of the

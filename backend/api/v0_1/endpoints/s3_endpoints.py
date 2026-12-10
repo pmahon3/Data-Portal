@@ -221,15 +221,10 @@ def keys_or_403(
     bulk operations (folder upload, folder delete) must check each key before acting on
     any of them. `labels` maps keys to the names shown in the error (e.g. upload paths).
     """
-    denied = [
-        key for key in keys
-        if not policy_manager.validate_policy(Policy(
-            user_uuid=user_uuid,
-            instance_uuid=instance_uuid,
-            resource=resource_for_key(bucket, key),
-            action=action,
-        ))
-    ]
+    decisions = policy_manager.validate_resources(
+        user_uuid, instance_uuid, [resource_for_key(bucket, key) for key in keys], action
+    )
+    denied = [key for key, allowed in zip(keys, decisions) if not allowed]
     if denied:
         shown = [(labels or {}).get(key, key) for key in denied]
         raise HTTPException(
@@ -343,13 +338,12 @@ async def list_children(
 
     # The folder check doesn't cover everything in it: show each file the user may read, and each
     # subfolder they may read or that holds something they may read.
-    def readable(resource: str) -> bool:
-        return policy_manager.validate_policy(
-            Policy(user_uuid=user_uuid, instance_uuid=instance_uuid, resource=resource, action="read")
-        )
+    def readable(entries: list, resources: list[str]) -> list:
+        decisions = policy_manager.validate_resources(user_uuid, instance_uuid, resources, "read")
+        return [entry for entry, allowed in zip(entries, decisions) if allowed]
 
-    folders = [f for f in folders if readable(resource_for_folder(q.bucket, f.full_path))]
-    files = [x for x in files if readable(resource_for_key(q.bucket, x.key))]
+    folders = readable(folders, [resource_for_folder(q.bucket, f.full_path) for f in folders])
+    files = readable(files, [resource_for_key(q.bucket, x.key) for x in files])
 
     return {
         "folder_id": folder_id,
@@ -1010,14 +1004,12 @@ async def create_asset_bundle(
                 files_to_bundle.setdefault(file.id, file)
 
     # Get presigned urls for each file
-    for file in files_to_bundle.values():
-        policy = Policy(
-            user_uuid=user_uuid,
-            instance_uuid=instance_uuid,
-            resource=resource_for_key(file.bucket, file.key),
-            action="read"
-        )
-        if not policy_manager.validate_policy(policy):
+    bundled = list(files_to_bundle.values())
+    readable = policy_manager.validate_resources(
+        user_uuid, instance_uuid, [resource_for_key(file.bucket, file.key) for file in bundled], "read"
+    )
+    for file, allowed in zip(bundled, readable):
+        if not allowed:
             if file.id in explicit_file_ids:
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
             continue
