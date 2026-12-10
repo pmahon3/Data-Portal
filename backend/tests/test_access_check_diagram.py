@@ -13,6 +13,7 @@ import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from casbin import persist
@@ -166,6 +167,9 @@ def test_the_deciding_diagram_shows_the_calls_a_decision_makes_in_order():
         # A folder that only leads to a pattern's files, asked by the file tree
         tracer.run(lambda: policy_manager.get_allowed_actions(USER, INSTANCE, "b/study/sub-07/", ["read"])),
     ]
+    # The first check after another user's change
+    policy_manager.enforcer.add_policy(str(uuid4()), str(INSTANCE), "b/other/*", "read")
+    runs.append(tracer.run(check("b/study/sub-01/func/run1.nii")))
     _assert_matches(_diagram("access-check"), runs)
 
 

@@ -6,21 +6,27 @@ every stored policy, never stay out of date after a change, and stay fast howeve
 Verifies: AC-1, AC-5, AC-11 (docs/requirements/access-control.md)
 """
 
+import importlib
 import random
 import threading
 import time
 from uuid import uuid4
 
+import pytest
+
 from core.services.policies.models import Policy
+from core.utils import policy_paths
 from core.utils.policy_index import PolicyIndex, head_of
 from core.utils.policy_paths import InvalidPolicyPathError, covers, saved_policy_path
-from tests.policy_check import INSTANCE, USER, granted
+from tests.policy_check import INSTANCE, USER, granted, new_manager
 
 ACTIONS = ["read", "write", "*"]
 # Names chosen to sit close to each other: a pattern's characters, a hidden file, letter case,
 # brackets and braces that mean themselves
 NAMES = ["b", "c", "f", "g", "sub-01", "sub-02", "anat", ".hidden", "t1.nii", "T1.NII", "a?.txt",
          "x[1].nii", "{a,b}", "notes.txt"]
+# The module the policy manager builds its indexes in
+MANAGER_MODULE = "core.services.policies.PolicyManager"
 WILDS = ["*", "sub-*", "*.nii", "**", "?1.nii", "[ab]*", "t?.nii", "*.txt"]
 
 
@@ -100,6 +106,45 @@ def test_a_pattern_is_filed_under_the_folders_before_its_first_wildcard():
     assert head_of("*/raw/*") == ""
 
 
+def test_the_index_answers_as_covers_does_for_patterns_with_and_without_a_file_ending():
+    # Patterns that fix the ending of the files they match, and patterns that don't
+    patterns = ["b/f/*.nii", "b/f/*.nii.gz", "b/f/*.[nN]ii", "b/f/*.n?i", "b/f/*.", "b/f/*\\.txt", "b/f/a\\*.csv",
+                "b/f/*.tar.*", "*/raw/*.json", "b/**/README", "b/f/**/*.NII", "b/f/x?", "b/f/*[.]csv"]
+    policies = [(pattern, ACTIONS[number % len(ACTIONS)]) for number, pattern in enumerate(patterns)]
+    requests = ["b/f/t1.nii", "b/f/t1.NII", "b/f/t1.Nii", "b/f/t1.nii.gz", "b/f/t1.gz", "b/f/x.", "b/f/y.",
+                "b/f/a.txt", "b/f/a*.csv", "b/f/ab.csv", "b/f/a.csv", "b/f/a.tar.gz", "c/raw/x.json", "b/g/README",
+                "b/f/g/T.NII", "b/f/t1", "b/f/xy", "b/f/.nii", "b/f/", "b/f//x.nii", "b/", "c/raw/"]
+    index = PolicyIndex(policies)
+    for request in requests:
+        for action in ACTIONS:
+            assert index.covers(request, action) is _by_covers(policies, request, action), (request, action)
+
+
+def _matches_tried(monkeypatch) -> list[str]:
+    """Record each pattern the index asks policy_paths.grants() to match."""
+    tried = []
+    real = policy_paths.grants
+
+    def counting(pattern: str, request: str) -> bool:
+        tried.append(pattern)
+        return real(pattern, request)
+
+    monkeypatch.setattr(policy_paths, "grants", counting)
+    return tried
+
+
+@pytest.mark.xfail(strict=True, reason="every pattern filed on a file's path is tried, whatever file ending it needs")
+def test_a_file_is_tried_only_against_the_patterns_that_could_match_its_ending(monkeypatch):
+    endings = ["json", "tsv", "edf", "nii.gz", "txt", "nii"]
+    index = PolicyIndex([(f"b/study/**/*.{ending}", "read") for ending in endings] + [("b/study/*.[nN]ii", "read")])
+    tried = _matches_tried(monkeypatch)
+    assert index.covers("b/study/sub-01/anat/t1.nii", "read")
+    assert set(tried) <= {"b/study/**/*.nii", "b/study/*.[nN]ii"}, tried
+    tried.clear()
+    assert not index.covers("b/study/sub-01/anat/t1.bin", "read")
+    assert tried == ["b/study/*.[nN]ii"]
+
+
 def _decides(policy_manager, resource: str, action: str = "read") -> bool:
     policy = Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=resource, action=action)
     by_routes = policy_manager.validate_policy(policy)
@@ -133,6 +178,124 @@ def test_another_users_change_leaves_a_decision_as_it_was():
     policy_manager.enforcer.add_policy(str(uuid4()), str(INSTANCE), "b/f/x.nii", "write")
     assert _decides(policy_manager, "b/f/x.nii")
     assert not _decides(policy_manager, "b/f/x.nii", "write")
+
+
+def _indexes_built(monkeypatch) -> list[list[tuple[str, str]]]:
+    """Record the policies of each index the policy manager builds."""
+    built = []
+
+    class Counting(PolicyIndex):
+        def __init__(self, policies):
+            policies = list(policies)
+            built.append(policies)
+            super().__init__(policies)
+
+    monkeypatch.setattr(importlib.import_module(MANAGER_MODULE), "PolicyIndex", Counting)
+    return built
+
+
+
+@pytest.mark.xfail(strict=True, reason="any change drops every user's index, and every stored policy is grouped again")
+def test_a_change_for_another_user_leaves_this_users_index_as_it_was(monkeypatch):
+    policy_manager = granted(("read", "b/f/*"))
+    assert _decides(policy_manager, "b/f/x.nii")
+    built = _indexes_built(monkeypatch)
+    policy_manager.enforcer.add_policy(str(uuid4()), str(INSTANCE), "b/g/*", "read")
+    theirs = Policy(user_uuid=uuid4(), instance_uuid=INSTANCE, resource="b/h/*", action="read")
+    policy_manager.add_policy(theirs)
+    policy_manager.remove_policy(theirs)
+    assert _decides(policy_manager, "b/f/x.nii")
+    assert not _decides(policy_manager, "b/g/x.nii")
+    assert built == []
+
+
+def test_every_kind_of_change_is_seen_at_the_next_check():
+    policy_manager = granted(("read", "b/f/*"))
+    enforcer = policy_manager.enforcer
+    # The tests' stand-in store saves single policies only; the changes are made in memory here
+    enforcer.enable_auto_save(False)
+    user, instance, other = str(USER), str(INSTANCE), str(uuid4())
+    steps = [
+        (lambda: enforcer.add_policies([[user, instance, "b/g/*", "read"], [other, instance, "b/h/*", "read"]]),
+         {"b/g/x": True, "b/h/x": False}),
+        # One of these is held already, so Casbin adds neither
+        (lambda: enforcer.add_policies([[user, instance, "b/g/*", "read"], [user, instance, "b/k/*", "read"]]),
+         {"b/k/x": False}),
+        # Moved from this user to another, then from another to this user
+        (lambda: enforcer.update_policy([user, instance, "b/g/*", "read"], [other, instance, "b/g/*", "read"]),
+         {"b/g/x": False}),
+        (lambda: enforcer.update_policy([other, instance, "b/h/*", "read"], [user, instance, "b/h/*", "read"]),
+         {"b/h/x": True}),
+        (lambda: enforcer.update_policies([[user, instance, "b/h/*", "read"]], [[user, instance, "b/m/*", "read"]]),
+         {"b/h/x": False, "b/m/x": True}),
+        (lambda: enforcer.remove_policies([[user, instance, "b/m/*", "read"]]), {"b/m/x": False}),
+        (lambda: enforcer.add_policy(user, instance, "b/n/*", "read"), {"b/n/x": True}),
+        # Removed by path, naming no user
+        (lambda: enforcer.remove_filtered_policy(2, "b/n/*"), {"b/n/x": False, "b/f/x": True}),
+        (lambda: enforcer.add_policy(user, instance, "b/p/*", "read"), {"b/p/x": True}),
+        # An empty field matches every value: every user's
+        (lambda: enforcer.remove_filtered_policy(0, "", instance, "b/p/*"), {"b/p/x": False, "b/f/x": True}),
+        # Every policy of the user, on every instance
+        (lambda: enforcer.remove_filtered_policy(0, user), {"b/f/x": False}),
+        (lambda: enforcer.add_policy(user, instance, "b/q/*", "read"), {"b/q/x": True}),
+        (lambda: enforcer.clear_policy(), {"b/q/x": False}),
+    ]
+    assert _decides(policy_manager, "b/f/x")
+    for number, (change, expected) in enumerate(steps):
+        change()
+        for path, allowed in expected.items():
+            assert _decides(policy_manager, path) is allowed, (number, path)
+
+
+@pytest.mark.xfail(strict=True, raises=AttributeError,
+                   reason="the storage routes check a folder's files one call each, building a Policy for each")
+def test_a_folder_operation_decides_its_files_in_one_call_as_one_check_each_would():
+    policy_manager = granted(("read", "b/f/*"), ("read", "b/g/*.nii"), ("write", "b/h/x.txt"))
+    paths = ["b/f/a.txt", "b/g/a.nii", "b/g/a.txt", "b/h/x.txt", "b/f/../h/x.txt", "b/f/", "b/zz/a", "b//f/a.txt"]
+    for action in ("read", "write"):
+        one_each = [
+            policy_manager.validate_policy(Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=path, action=action))
+            for path in paths
+        ]
+        assert policy_manager.validate_resources(USER, INSTANCE, paths, action) == one_each
+    assert any(one_each) and not all(one_each)
+
+
+class _RemovedWhileRead(list):
+    """
+    Casbin's stored policies, from which another thread removes a policy just after the first one is
+    read: a list read one item after another then shifts under the reader, which skips the next one.
+    """
+
+    def __init__(self, rows, remove):
+        super().__init__(rows)
+        self.remove_one = remove
+
+    def __iter__(self):
+        number = 0
+        while number < len(self):
+            yield self[number]
+            if self.remove_one is not None:
+                remove, self.remove_one = self.remove_one, None
+                remove()
+            number += 1
+
+
+def test_a_change_made_while_the_policies_are_read_is_caught_up_at_the_next_check():
+    other, user, instance = str(uuid4()), str(USER), str(INSTANCE)
+    policy_manager = new_manager()
+    enforcer = policy_manager.enforcer
+    enforcer.add_policy(other, instance, "b/theirs/*", "read")
+    enforcer.add_policy(user, instance, "b/mine/*", "read")
+    assert _decides(policy_manager, "b/mine/x")
+    stored = enforcer.model["p"]["p"]
+    stored.policy = _RemovedWhileRead(stored.policy, lambda: enforcer.remove_policy(other, instance, "b/theirs/*", "read"))
+    enforcer.add_policy(user, instance, "b/more/*", "read")
+    # Made while the other user's policy is being removed: either answer
+    policy_manager.validate_policy(Policy(user_uuid=USER, instance_uuid=INSTANCE, resource="b/mine/x", action="read"))
+    assert _decides(policy_manager, "b/mine/x")
+    assert _decides(policy_manager, "b/more/x")
+    assert not _decides(policy_manager, "b/theirs/x")
 
 
 def test_checks_running_beside_changes_end_on_the_last_change():
