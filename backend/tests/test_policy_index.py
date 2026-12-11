@@ -28,12 +28,6 @@ NAMES = ["b", "c", "f", "g", "sub-01", "sub-02", "anat", ".hidden", "t1.nii", "T
          "x[1].nii", "{a,b}", "notes.txt"]
 # The module the policy manager builds its indexes in
 MANAGER_MODULE = "core.services.policies.PolicyManager"
-
-INDEX_KNOWN_FAILING = pytest.mark.xfail(
-    strict=True,
-    reason="The policy index reads a final /* as any depth, has no lookup for what is directly in a folder, "
-    "and decides a folder request without the patterns that match it",
-)
 WILDS = ["*", "sub-*", "*.nii", "**", "?1.nii", "[ab]*", "t?.nii", "*.txt"]
 
 
@@ -90,7 +84,6 @@ def _by_covers(policies: list[tuple[str, str]], request: str, action: str) -> bo
     return False
 
 
-@INDEX_KNOWN_FAILING
 def test_the_index_answers_as_covers_does_over_every_policy():
     rng = random.Random(20261208)
     checked = 0
@@ -126,7 +119,6 @@ SHAPES = [
 ]
 
 
-@INDEX_KNOWN_FAILING
 @pytest.mark.parametrize("policy, covered, not_covered", SHAPES)
 def test_each_shape_of_grant_reaches_only_the_depth_it_is_written_to(policy, covered, not_covered):
     index = PolicyIndex([(policy, "read")])

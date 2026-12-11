@@ -4,10 +4,11 @@ per folder in the requested path however many policies are stored.
 
 The index is the prefix tree of the policies' paths, kept as sets of prefixes, and answers covers()'s
 two questions from opposite ends of it: grants (walk up from the request: is a folder on its path
-held?) and leads_to (walk down from a folder: is anything held below it?). It only picks the policies
-that could apply: a pattern by the folders before its first wildcard and, for a file, by the file ending
-every file it matches has. A pattern is still decided by policy_paths.grants() and leads_to(), so the
-index answers as covers() does over every policy.
+held?) and leads_to (walk down from a folder: is anything held below it?). Three shapes are looked up
+without matching: ** (everything), folder/** (the folder at any depth: one of the request's folders) and
+folder/* (what is directly in the folder: the request's parent folder). Any other pattern is filed by
+the folders before its first wildcard and by the file ending every name it matches has, and is still
+decided by policy_paths.grants() and leads_to(), so the index answers as covers() does over every policy.
 
 Requirements: AC-1, AC-5, AC-11 (docs/requirements/access-control.md).
 """
@@ -18,11 +19,10 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from core.utils import policy_paths
-from core.utils.policy_paths import is_pattern
+from core.utils.policy_paths import ANY_DEPTH, is_pattern
 
-# A policy on every path, and the action allowing every action
-ALL = "*"
-
+# The policy action allowing every action
+EVERY_ACTION = "*"
 # Characters that can make a part of a pattern match something other than itself. A "\" is counted too:
 # a pattern's head stopping early only costs a little speed, one running on too far would deny.
 WILDCARDS = "*?[\\"
@@ -45,6 +45,32 @@ def folders_of(path: str) -> list[str]:
     return found
 
 
+def parent_of(path: str) -> str:
+    """
+    Return the folder a file or folder is directly in, or "" for a path with no folder.
+
+    Example: "b/f/x.nii" -> "b/f/"; "b/f/a/" -> "b/f/"; "b/" -> ""
+    """
+    cut = path.rstrip("/").rfind("/")
+    return path[: cut + 1]
+
+
+def folder_grant(path: str) -> tuple[str, str] | None:
+    """
+    Return the folder and the last part of a grant on what is directly in a folder ("*") or on a
+    folder at any depth ("**"), or None for any other path. The folder must be written without a
+    wildcard or an empty part; anything else is a pattern.
+
+    Example: "b/f/*" -> ("b/f/", "*"); "b/f/**" -> ("b/f/", "**"); "b/*/x/*" -> None; "b//f/*" -> None
+    """
+    folder, slash, last = path.rpartition("/")
+    if not slash or last not in ("*", ANY_DEPTH) or "" in folder.split("/"):
+        return None
+    if any(character in folder for character in WILDCARDS):
+        return None
+    return folder + "/", last
+
+
 def head_of(pattern: str) -> str:
     """
     Return the folders at the start of a pattern that have no wildcard: every file the pattern matches
@@ -63,10 +89,12 @@ def head_of(pattern: str) -> str:
 
 def ending_of(name: str) -> str | None:
     """
-    Return the file ending of a path's last part: the text after its last ".", or None without one.
+    Return the file ending of a path's last part, a folder's name included: the text after its last ".",
+    or None without one.
 
-    Example: "b/f/t1.nii.gz" -> "gz"; "b/f/x." -> ""; "b/f/README" -> None
+    Example: "b/f/t1.nii.gz" -> "gz"; "b/f/x." -> ""; "b/f/README" -> None; "b/f/x.nii/" -> "nii"
     """
+    name = name.removesuffix("/")
     name = name[name.rfind("/") + 1:]
     dot = name.rfind(".")
     if dot == -1:
@@ -96,11 +124,13 @@ class PolicyIndex:
     """
 
     def __init__(self, policies: Iterable[tuple[str, str]]):
-        # Per action: held on everything ("*"); files, by path; folders ("b/f/*"), by "b/f/"; patterns,
-        # by their head; and the folders on the way to each, which open for that action (AC-1)
+        # Per action: held on everything ("**"); files, by path; folders at any depth ("b/f/**") and what
+        # is directly in folders ("b/f/*"), by "b/f/"; patterns, by their head; and the folders on the
+        # way to each, which open for that action (AC-1)
         self._everything: set[str] = set()
         self._files: dict[str, set[str]] = defaultdict(set)
         self._folders: dict[str, set[str]] = defaultdict(set)
+        self._directly_in: dict[str, set[str]] = defaultdict(set)
         self._patterns: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
         # Per action, the patterns again, by their head and the file ending they need (None: any)
         self._patterns_by_ending: dict[str, dict[tuple[str, str | None], list[str]]] = defaultdict(
@@ -109,19 +139,20 @@ class PolicyIndex:
         self._above: dict[str, set[str]] = defaultdict(set)
         self._above_patterns: dict[str, set[str]] = defaultdict(set)
         for path, action in policies:
-            if path == ALL:
+            if path == ANY_DEPTH:
                 self._everything.add(action)
-            elif is_pattern(path):
+            elif not is_pattern(path):
+                self._files[action].add(path)
+                self._above[action].update(folders_of(path))
+            elif (folder := folder_grant(path)) is not None:
+                held = self._folders if folder[1] == ANY_DEPTH else self._directly_in
+                held[action].add(folder[0])
+                self._above[action].update(folders_of(folder[0]))
+            else:
                 head = head_of(path)
                 self._patterns[action][head].append(path)
                 self._patterns_by_ending[action][head, ending_needed(path)].append(path)
                 self._above_patterns[action].update(folders_of(head))
-            elif path.endswith("/" + ALL):
-                self._folders[action].add(path.removesuffix(ALL))
-                self._above[action].update(folders_of(path))
-            else:
-                self._files[action].add(path)
-                self._above[action].update(folders_of(path))
 
     def covers(self, request: str, action: str) -> bool:
         """
@@ -138,22 +169,31 @@ class PolicyIndex:
         """
         Return whether a held policy grants the requested path itself: walk up the request's folders.
 
-        Example: ("b/f/a/x.nii", "read") with "b/f/*" held for read -> True
+        Example: ("b/f/a/x.nii", "read") with "b/f/**" held for read -> True; with "b/f/*" -> False
         """
         folders = folders_of(request)
+        parent = parent_of(request)
+        # Only a file is compared as text; nothing else grants a request with an empty part
+        # (policy_paths.grants())
+        empty_part = "//" in request
         for held in _actions(action):
-            if held in self._everything:
-                return True
             if request in self._files.get(held, ()):
                 return True
-            # A folder policy covers a request that starts with the folder: one of the request's own
+            if empty_part:
+                continue
+            if held in self._everything:
+                return True
+            # A folder at any depth covers a request that starts with the folder: one of the request's
+            # own; what is directly in a folder covers a request whose parent is that folder
             if not self._folders.get(held, set()).isdisjoint(folders):
                 return True
-            # A pattern can only match under its head, and only files with the ending it needs, so only
-            # patterns filed at the request's folders for its ending, or for none, are tried. A pattern
-            # grants no folder, and no request with an empty part (policy_paths.grants())
+            if parent in self._directly_in.get(held, ()):
+                return True
+            # A pattern can only match under its head, and only names with the ending it needs, so only
+            # patterns filed at the request's folders for its ending, or for none, are tried. A folder is
+            # matched by its name too (b/f/*.nii matches the folder b/f/x.nii/)
             patterns = self._patterns_by_ending.get(held)
-            if patterns and not request.endswith("/") and "//" not in request:
+            if patterns:
                 ending = ending_of(request)
                 endings = (None,) if ending is None else (None, ending)
                 for folder in ["", *folders]:
@@ -193,6 +233,6 @@ def _actions(action: str) -> tuple[str, ...]:
 
     Example: "read" -> ("read", "*"); "*" -> ("*",)
     """
-    if action == ALL:
-        return (ALL,)
-    return (action, ALL)
+    if action == EVERY_ACTION:
+        return (EVERY_ACTION,)
+    return (action, EVERY_ACTION)

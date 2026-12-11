@@ -60,11 +60,11 @@ sequenceDiagram
     opt no index yet for this user and instance
         PM->>PI: PolicyIndex(the user's policies)
         PI->>PP: is_pattern(path), for each policy
-        PI->>PI: head_of(pattern) and folders_of(path), to fill files, folders, patterns and above
+        PI->>PI: folder_grant(path), head_of(pattern) and folders_of(path), to fill everything, files, folders at any depth (folder/**), folders held one level deep (folder/*), patterns and above
     end
     PM->>PI: covers(path, action)
-    PI->>PI: grants(path, action): walk up the path's folders, from folders_of(path), one lookup each
-    opt a pattern is filed under one of the path's folders, for the file's ending or for any
+    PI->>PI: grants(path, action): walk up the path's folders, from folders_of(path), one lookup each, and one for its parent_of(path)
+    opt a pattern is filed under one of the path's folders, for the name's ending or for any
         PI->>PP: grants(pattern, path)
     end
     opt the path is a folder and nothing on its way up is held

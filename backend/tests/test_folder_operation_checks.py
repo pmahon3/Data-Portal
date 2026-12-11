@@ -29,11 +29,6 @@ from api.v0_1.endpoints import s3_endpoints as endpoint
 from policy_check import INSTANCE, USER, granted
 
 BUCKET = "bucket"
-INDEX_KNOWN_FAILING = pytest.mark.xfail(
-    strict=True,
-    reason="The policy index reads a final /* as any depth, has no lookup for what is directly in a folder, "
-    "and decides a folder request without the patterns that match it",
-)
 
 
 
@@ -156,7 +151,7 @@ def test_write_on_what_is_directly_in_a_folder_does_not_reach_its_subfolders_by_
 
 
 CREATED = [
-    pytest.param("/f/", "new", True, id="directly in the folder", marks=INDEX_KNOWN_FAILING),
+    pytest.param("/f/", "new", True, id="directly in the folder"),
     pytest.param("/f/a/", "new", False, id="inside a subfolder"),
 ]
 
@@ -171,7 +166,7 @@ def test_write_on_what_is_directly_in_a_folder_creates_a_folder_there_and_no_dee
 
 
 ENSURED = [
-    pytest.param("new", True, id="one folder directly in it", marks=INDEX_KNOWN_FAILING),
+    pytest.param("new", True, id="one folder directly in it"),
     pytest.param("new/deeper", False, id="a folder inside that one"),
 ]
 
@@ -186,7 +181,6 @@ def test_write_on_what_is_directly_in_a_folder_ensures_a_path_one_level_deep(set
     assert refused(call) is not allowed
 
 
-@INDEX_KNOWN_FAILING
 def test_write_on_a_folder_at_any_depth_creates_folders_at_any_depth(setup):
     _agent, users, instances = setup
     policies = granted(("write", "bucket/f/**"))
