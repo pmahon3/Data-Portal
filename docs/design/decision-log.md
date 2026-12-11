@@ -15,6 +15,10 @@ Its literal-path half is superseded by [DS-path-patterns](#ds-path-patterns) (20
 
 ### <a id="ds-path-patterns"></a>DS-path-patterns. Policy paths with keyMatch and glob
 
+*Revised on 2026-12-11 by [DS-path-stars](#ds-path-stars): `folder/*` no longer means the folder at
+any depth, and `*` on its own no longer means everything. The rest of this section describes the code
+as built on `fix/INN-297-literal-paths`.*
+
 Decided by Patrick, Ishan and Alireza (INN-297, 2026-11-26); built on Casbin's own matching functions
 (Patrick, 2026-12-04). A policy path is a file, a folder and everything in it
 (`bucket/folder/*`), `*` for everything, or a glob pattern: a file ending (`folder/*.nii`, or
@@ -61,6 +65,100 @@ server, and a listing or folder operation costs its number of entries times that
 under a pattern costs one `globMatch` per cut of the pattern (three for `f/**/*.nii`: about 67 µs per own
 pattern against 25 µs for a file request; through a whole check, 100 own patterns make a folder check
 35 ms against 32 ms for a file check, 1,000 make it 363 ms against 259 ms). AC-11 is low priority.
+
+### <a id="ds-path-stars"></a>DS-path-stars. One star stays inside a name, two stars go anywhere
+
+Decided by Patrick (2026-12-11), over [DS-path-patterns](#ds-path-patterns) where the two differ. Not
+built yet.
+
+**Why.** Under DS-path-patterns a `*` reads two ways depending on where it sits: `folder/*` is the folder
+at any depth (Casbin's `keyMatch`), while in `study/sub-*/*` the same final `*` is one name (glob). A
+symbol's meaning must not depend on its position
+([AC-5](../requirements/access-control.md#ac-5)). One symbol can't both stop at a `/` (as in
+`study/sub-*/anat/*.nii`) and cross one (a folder at any depth), so there are two.
+
+**The rule.** A policy path is matched against the whole path of a file or folder.
+
+| Symbol | Meaning, wherever it appears |
+| --- | --- |
+| `*` | any characters inside one name, hidden names included; never a `/` |
+| `**` | any number of folders, none included; written as a whole part of the path (between `/`, or last) |
+| `?` | any one character inside a name |
+| `[...]` | one of the characters listed, inside a name |
+
+These are glob's meanings, matched by the glob library (Patrick, 2026-12-11). A `**` that isn't a whole
+part (`folder/**.nii`) is refused when the policy is saved, with the reason, so no saved path holds a `**`
+that means something else. `?` and `[...]` are special in every path, not only in one that has a `*`.
+
+| To grant | Write |
+| --- | --- |
+| one file | `bucket/folder/file.nii` |
+| what is directly in a folder | `bucket/folder/*` |
+| a folder at any depth | `bucket/folder/**` |
+| the `.nii` files directly in a folder | `bucket/folder/*.nii` |
+| the `.nii` files in a folder at any depth | `bucket/folder/**/*.nii` |
+| the same subfolder in every participant | `study/sub-*/anat/*.nii` |
+| folders chosen by name, and everything in them | `study/sub-*/**` |
+| everything on the storage instance | `**` |
+
+A folder is shown when the policy matches the folder itself or when something the policy matches could
+lie inside it ([AC-1](../requirements/access-control.md#ac-1)). A folder matched by name is shown even
+when nothing inside it is granted: `bucket/folder/*` shows the subfolders of `folder` without giving
+their contents.
+
+**A permission reaches only the depth it is written to** (Patrick, 2026-12-11). Write on
+`bucket/folder/*` allows anything directly in `folder`: creating a file or a subfolder there, replacing a
+file there. It allows nothing inside a subfolder of `folder`, which is shown and no more; going deeper
+takes `bucket/folder/**`, or `bucket/folder/*/*` and so on for each level.
+
+This replaces the rule of 9 December 2026 for a permission naming a folder on its own (`bucket/a/`), under
+which write allowed creating directly in that folder but never replacing a file there (Patrick,
+2026-12-11). Creating directly in a folder is now write on `bucket/a/*`, which also allows replacing
+what is there; no permission gives creating without replacing.
+
+**What changes from DS-path-patterns.** `folder/*` goes from any depth to one level, and `*` on its own
+from everything to top-level names; stored policies written that way are rewritten as `folder/**` and
+`**`. A pattern's `*` now matches hidden names. A folder whose name matches a pattern is shown.
+
+**Open, for the implementation.**
+
+- How a file whose name contains `*`, `?` or `[` is granted on its own (AC-5). Set aside for now (Patrick, 2026-12-11):
+  the work assumes no file name contains a `*`, so a `*` in a path is always a pattern; `?` and `[` in a
+  name raise the same question. Until this is
+  answered, such a file can only be reached through its folder or a pattern, which falls short of AC-5.
+- The screens and pages that write or teach `folder/*`: the policy form, granting from the file tree
+  ([DS-policy-from-selection](#ds-policy-from-selection)), the user guide.
+- <a id="ds-stars-delete-shown"></a>Whether delete on `folder/*` deletes an empty subfolder it shows
+  (`folder/a/`). Built as before: the folder is checked, then each file in it, so an empty one is deleted
+  and one holding files isn't.
+- <a id="ds-stars-open-shown"></a>What opening a folder that is shown and no more (`folder/a/` under
+  `folder/*`) gives: an empty listing, or a refusal. Built as before: an empty listing.
+- <a id="ds-stars-alone"></a>What `*` on its own means and whether it can be saved. By the rule it is one
+  top-level name, which names no file. Built: refused when saved, because the bucket is named in full;
+  `**` is everything.
+
+**Scale.** Matching one policy against one path is no more work than today. The indexes of
+[DS-policy-index](#ds-policy-index) look a folder grant up rather than match it: `**` is held for every
+path; `folder/**` is held by its folder and grants a request when one of the request's folders is that
+folder; `folder/*` is held by its folder too and grants a request whose parent is that folder. Only a
+folder written without a pattern character or an empty part is looked up; any other path is a pattern,
+as before. The narrowed Casbin enforcer files all three at their folder and lets `covers()` decide.
+Measured on 11 December 2026 in the backend image (amd64, emulated on an arm64 laptop, median of three
+runs) with [AC-11](../requirements/access-control.md#ac-11)'s scenario: 1,000 folder grants of the
+user's, 100 patterns, 9,000 policies of other users, and 100,000 files, half of which the grants reach.
+Before (`sub-N/*` read at any depth) and after (`sub-N/**`, then `sub-N/anat/*`):
+
+| | One check | 10,000-entry listing | 100,000-file folder |
+|---|---|---|---|
+| Policy index, before | 5 µs | 55 ms | 551 ms |
+| Policy index, after | 6 µs, 6 µs | 60 ms, 59 ms | 600 ms, 604 ms |
+| Narrowed Casbin, before | 27 µs | 57 ms | 511 ms |
+| Narrowed Casbin, after | 34 µs, 30 µs | 71 ms, 65 ms | 654 ms, 596 ms |
+
+Every figure is inside AC-11's targets (1 ms, 200 ms, 1 s). Two sets of runs differed by up to 17%, so
+the index's change is within that spread; the narrowed enforcer's listings are 14–28% slower, a cause
+not yet measured. `tests/test_policy_index.py` and `tests/test_narrowed_enforcer.py` time both folder
+shapes against the targets.
 
 ### <a id="ds-listing-action"></a>DS-listing-action. The listing API takes an action
 
