@@ -12,13 +12,16 @@ resource.
 | Resource | Bucket, folder, subtree pattern, or exact file path. |
 | Action | `read`, `write`, `delete`, or `admin`. |
 
-Resource paths are `bucket/path/file.txt` for one file, `bucket/folder/*` for a folder and
-everything in it, `*` for everything, or a glob pattern: `bucket/folder/*.nii` for every `.nii`
-file in a folder, `bucket/folder/**/*.nii` at any depth, `study/sub-*/anat/*` for the same folder
-in every participant. In a pattern `?` is any one character and `[12]` one of those listed; a path
-without `*` means exactly what it says, brackets and dots included. `*` skips hidden files (names
-starting with `.`). A path with a comma or an unmatched bracket is refused. A user can open only
-the folders that lead to something one of their policies covers.
+Resource paths are `bucket/path/file.txt` for one file, `bucket/folder/*` for what is directly in a
+folder, `bucket/folder/**` for a folder and everything in it at any depth, `**` for everything, or
+any other glob pattern: `bucket/folder/*.nii` for every `.nii` file directly in a folder,
+`bucket/folder/**/*.nii` at any depth, `study/sub-*/anat/*` for the same folder in every participant.
+`*` is any characters inside one name, hidden names included, never a `/`; `**` is any number of
+folders and is written as a whole part of the path. `?` is any one character and `[12]` one of those
+listed, in every path. A permission reaches only the depth it is written to: a subfolder that
+`bucket/folder/*` matches is shown, and nothing inside it is granted. The bucket is named in full. A
+path with a comma, an unmatched bracket, or an empty, `.` or `..` part is refused. A user can open
+only the folders that lead to something one of their policies covers.
 
 ## Page flow
 
