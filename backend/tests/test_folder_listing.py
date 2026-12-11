@@ -9,6 +9,8 @@ something they hold.
 
 Calls the endpoint directly with the application's enforcer and stand-ins for the database: no database,
 Keycloak or storage needed.
+
+Verifies: AC-1
 """
 
 import asyncio

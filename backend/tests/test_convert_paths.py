@@ -3,10 +3,16 @@
 Converting stored policy paths to literal paths
 
 The one-off conversion rewrites the regular expressions the policy form suggested, keeps paths that
-were already literal, and leaves anything else for a person.
+were already literal, and leaves anything else for a person. A folder at any depth is written "folder/**"
+and everything "**", whatever form it was stored in.
+
+Verifies: AC-5
 """
 
 import pytest
+
+# What the conversion does today: it writes the forms in which a final /* and * mean any depth
+OLD_FORMS = pytest.mark.xfail(strict=True, reason="a folder is rewritten as folder/* and everything as *")
 
 
 def conversion():
@@ -16,14 +22,15 @@ def conversion():
 
 
 @pytest.mark.parametrize("stored, converted", [
-    (".*", "*"),
-    ("bucket/folder/.*", "bucket/folder/*"),
+    pytest.param(".*", "**", marks=OLD_FORMS),
+    pytest.param("bucket/folder/.*", "bucket/folder/**", marks=OLD_FORMS),
     ("bucket/folder/scan.nii.gz", "bucket/folder/scan.nii.gz"),
     ("bucket/brackets/a[b.bin", None),
     ("bucket/folder/sub.*", None),
-    ("/bucket/folder/.*", "bucket/folder/*"),
-    ("*", "*"),
-    ("bucket/folder/*", "bucket/folder/*"),
+    pytest.param("/bucket/folder/.*", "bucket/folder/**", marks=OLD_FORMS),
+    pytest.param("*", "**", marks=OLD_FORMS),
+    pytest.param("bucket/folder/*", "bucket/folder/**", marks=OLD_FORMS),
+    pytest.param("bucket/folder/**", "bucket/folder/**", marks=OLD_FORMS),
 ])
 def test_stored_paths_are_rewritten_or_left_for_a_person(stored, converted):
     assert conversion().literal(stored) == converted
@@ -60,7 +67,7 @@ STORED = [("bucket/f/.*", ".*"), ("bucket/a.txt", "read"), ("bucket/f/sub.*", "r
 
 @pytest.mark.parametrize("apply, stored_after", [
     pytest.param(False, STORED, id="a report changes nothing"),
-    pytest.param(True, [("bucket/f/*", "*")] + STORED[1:], id="applying rewrites what it can"),
+    pytest.param(True, [("bucket/f/**", "*")] + STORED[1:], id="applying rewrites what it can", marks=OLD_FORMS),
 ])
 def test_the_conversion_rewrites_stored_policies_only_when_applying(apply, stored_after, monkeypatch, capsys):
     rules = Rules(*STORED)
