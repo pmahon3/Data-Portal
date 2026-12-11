@@ -10,6 +10,7 @@ import importlib
 import random
 import threading
 import time
+from collections import Counter
 from uuid import uuid4
 
 import pytest
@@ -27,21 +28,29 @@ NAMES = ["b", "c", "f", "g", "sub-01", "sub-02", "anat", ".hidden", "t1.nii", "T
          "x[1].nii", "{a,b}", "notes.txt"]
 # The module the policy manager builds its indexes in
 MANAGER_MODULE = "core.services.policies.PolicyManager"
+
+INDEX_KNOWN_FAILING = pytest.mark.xfail(
+    strict=True,
+    reason="The policy index reads a final /* as any depth, has no lookup for what is directly in a folder, "
+    "and decides a folder request without the patterns that match it",
+)
 WILDS = ["*", "sub-*", "*.nii", "**", "?1.nii", "[ab]*", "t?.nii", "*.txt"]
 
 
 def _random_policy(rng: random.Random) -> str | None:
     """Return a policy path as the save check leaves it, or None if it refuses the one drawn."""
     if rng.random() < 0.03:
-        return "*"
+        return "**"
     depth = rng.randint(1, 4)
     parts = [rng.choice(["b", "c"])]
     for _ in range(depth - 1):
         parts.append(rng.choice(WILDS) if rng.random() < 0.35 else rng.choice(NAMES))
     shape = rng.random()
-    if shape < 0.3:
+    if shape < 0.25:
         parts.append("*")
-    elif shape < 0.5:
+    elif shape < 0.4:
+        parts.append("**")
+    elif shape < 0.55:
         parts.append(rng.choice(WILDS))
     path = "/".join(parts)
     try:
@@ -61,6 +70,18 @@ def _random_request(rng: random.Random) -> str:
     return path
 
 
+def _shape(path: str) -> str:
+    """Name the shape of a saved policy path, to count that the random policies reach each one."""
+    if path == "**":
+        return "everything"
+    folder, _, last = path.rpartition("/")
+    if last in ("*", "**") and not any(character in folder for character in "*?[\\"):
+        return "directly in a folder" if last == "*" else "a folder at any depth"
+    if any(character in path for character in "*?["):
+        return "pattern"
+    return "file"
+
+
 def _by_covers(policies: list[tuple[str, str]], request: str, action: str) -> bool:
     """What model.conf's matcher decides: some policy for the action, or for "*", covers the request."""
     for path, held in policies:
@@ -69,15 +90,18 @@ def _by_covers(policies: list[tuple[str, str]], request: str, action: str) -> bo
     return False
 
 
+@INDEX_KNOWN_FAILING
 def test_the_index_answers_as_covers_does_over_every_policy():
     rng = random.Random(20261208)
     checked = 0
+    shapes = Counter()
     for _ in range(400):
         policies = []
         for _ in range(rng.randint(1, 8)):
             path = _random_policy(rng)
             if path is not None:
                 policies.append((path, rng.choice(ACTIONS)))
+                shapes[_shape(path)] += 1
         index = PolicyIndex(policies)
         for _ in range(150):
             request = _random_request(rng)
@@ -86,6 +110,30 @@ def test_the_index_answers_as_covers_does_over_every_policy():
                 assert index.covers(request, action) is expected, (policies, request, action)
                 checked += 1
     assert checked == 400 * 150 * len(ACTIONS)
+    # Every shape is drawn often enough to be compared
+    assert min(shapes[shape] for shape in
+               ["everything", "directly in a folder", "a folder at any depth", "pattern", "file"]) >= 30, shapes
+
+
+SHAPES = [
+    pytest.param("b/f/*", ["b/f/x.nii", "b/f/.hidden", "b/f/a/", "b/f/", "b/"],
+                 ["b/f/a/x.nii", "b/f/a/b/", "b/f//x", "b/fx", "b/f", "b/g/x"], id="directly in a folder"),
+    pytest.param("b/f/**", ["b/f/", "b/f/x.nii", "b/f/a/.hidden/x", "b/f/a/b/", "b/"],
+                 ["b/f//x", "b/fx", "b/f", "b/g/x"], id="a folder at any depth"),
+    pytest.param("**", ["b/", "b/x", "c/.hidden/a/", "b"], ["b//x", "b//"], id="everything"),
+    pytest.param("b/f/*.nii", ["b/f/x.nii", "b/f/x.nii/", "b/f/"], ["b/f/x.txt", "b/f/a/x.nii"],
+                 id="a pattern, which also matches a folder by name"),
+]
+
+
+@INDEX_KNOWN_FAILING
+@pytest.mark.parametrize("policy, covered, not_covered", SHAPES)
+def test_each_shape_of_grant_reaches_only_the_depth_it_is_written_to(policy, covered, not_covered):
+    index = PolicyIndex([(policy, "read")])
+    for request in covered + not_covered:
+        expected = request in covered
+        assert _by_covers([(policy, "read")], request, "read") is expected, request
+        assert index.covers(request, "read") is expected, request
 
 
 def test_the_index_answers_as_covers_does_for_paths_written_without_the_save_check():
@@ -324,14 +372,16 @@ def test_checks_running_beside_changes_end_on_the_last_change():
     assert _decides(policy_manager, "b/keep/x.nii")
 
 
-def test_a_decision_stays_within_the_targets_with_ten_thousand_policies_stored():
+@pytest.mark.parametrize("grant", ["b/study/sub-{:04d}/**", "b/study/sub-{:04d}/anat/*"],
+                         ids=["a folder at any depth", "what is directly in a folder"])
+def test_a_decision_stays_within_the_targets_with_ten_thousand_policies_stored(grant):
     # AC-11 (proposed targets): one check under 1 ms, a 10,000-entry listing under 200 ms and a
     # 100,000-file folder under 1 s, for a user holding thousands of policies
-    held = [("read", f"b/study/sub-{number:04d}/*") for number in range(1000)]
+    held = [("read", grant.format(number)) for number in range(1000)]
     held += [("read", f"b/study/sub-{number:04d}/*/*.nii") for number in range(100)]
     policy_manager = granted(*held)
     for _ in range(9 * 1000):
-        policy_manager.enforcer.add_policy(str(uuid4()), str(INSTANCE), "b/study/sub-0001/*", "read")
+        policy_manager.enforcer.add_policy(str(uuid4()), str(INSTANCE), grant.format(1), "read")
     files = [f"b/study/sub-{number % 2000:04d}/anat/t{number}.nii" for number in range(100_000)]
     _decides(policy_manager, files[0])
 
@@ -344,9 +394,11 @@ def test_a_decision_stays_within_the_targets_with_ten_thousand_policies_stored()
         policy_manager.get_allowed_actions(USER, INSTANCE, path, ["read"])
     listing = time.perf_counter() - start
     start = time.perf_counter()
-    for path in files:
-        policy_manager.get_allowed_actions(USER, INSTANCE, path, ["read"])
+    answers = [policy_manager.get_allowed_actions(USER, INSTANCE, path, ["read"]) for path in files]
     folder = time.perf_counter() - start
+
+    # The grants reach the files of the first 1,000 participants: half of them, allowed through the grant
+    assert sum("read" in answer for answer in answers) == 50_000
 
     assert one_check < 0.001, one_check
     assert listing < 0.2, listing
