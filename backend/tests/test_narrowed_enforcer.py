@@ -48,12 +48,6 @@ def _both(model=None):
     return manager, _plain_enforcer(str(model or policy_check.MODEL))
 
 
-# A folder written with an empty part ("bk//*") is filed as that folder, where no request finds it,
-# though covers() reads it as a pattern that matches what is directly in "bk/"
-NARROWED_KNOWN_FAILING = pytest.mark.xfail(
-    strict=True, reason="a folder written with an empty part is filed at a folder no request is under")
-
-
 def _random_path(rng: random.Random, wild: bool) -> str:
     """Return a policy path (wild) or a request, written without the save check."""
     parts = [rng.choice(["bk", "bz"])]
@@ -133,8 +127,7 @@ def _write_to_both(rng: random.Random, manager, plain: casbin.Enforcer, csv_path
             enforcer.add_policy(*rows[0])
 
 
-@pytest.mark.parametrize("seed", [0, pytest.param(1, marks=NARROWED_KNOWN_FAILING),
-                                  pytest.param(2, marks=NARROWED_KNOWN_FAILING)])
+@pytest.mark.parametrize("seed", [0, 1, 2])
 def test_a_check_decides_as_casbin_does_over_every_stored_policy(seed, tmp_path):
     rng = random.Random(seed)
     manager, plain = _both()
@@ -178,12 +171,11 @@ PATTERN_CASES = [
     ("bk/f/**", ["bk/f/x.nii", "bk/f/a/x.nii", "bk/f/", "bk/f", "bk/fx", "bk/"]),
     ("**", ["bk/x.nii", "bk/f/a/x.nii", "bk/", "bk//x.nii"]),
     # A folder written with an empty part is matched as a pattern, which reads the empty part as one slash
-    pytest.param("bk//*", ["bk/z", "bk//z", "bk/", "bk//"], marks=NARROWED_KNOWN_FAILING, id="bk//*"),
+    ("bk//*", ["bk/z", "bk//z", "bk/", "bk//"]),
 ]
 
 
-@pytest.mark.parametrize("pattern, requests", PATTERN_CASES,
-                         ids=[getattr(case, "id", None) or case[0] for case in PATTERN_CASES])
+@pytest.mark.parametrize("pattern, requests", PATTERN_CASES, ids=[case[0] for case in PATTERN_CASES])
 def test_a_pattern_decides_as_casbin_does_next_to_its_edges(pattern, requests):
     manager, plain = _both()
     for enforcer in (manager.enforcer, plain):

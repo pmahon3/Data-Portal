@@ -49,14 +49,18 @@ def filed_at(path: str) -> tuple[str, bool]:
     """
     Return the path a stored policy is filed at, and whether it's a pattern: a folder ends in "/", and a
     pattern is filed at its folders before the first part with a pattern character or an empty part.
+    Everything ("**"), a folder at any depth ("folder/**") and what is directly in a folder ("folder/*")
+    are filed at that folder, if it is written without a pattern character or an empty part: covers()
+    decides which of the requests under it each reaches.
 
-    Example: "*" -> ("", False); "b/f/*" -> ("b/f/", False); "b/f/x.nii" -> ("b/f/x.nii", False)
-    Example: "b/sub-*/anat/*" -> ("b/", True); "b//f/*.nii" -> ("b/", True)
+    Example: "**" -> ("", False); "b/f/**" -> ("b/f/", False); "b/f/*" -> ("b/f/", False)
+    Example: "b/f/x.nii" -> ("b/f/x.nii", False); "b/sub-*/anat/*" -> ("b/", True); "b//*" -> ("b/", True)
     """
-    if path == "*":
+    if path == "**":
         return "", False
-    if path.endswith("/*") and not PATTERN_CHARACTERS & set(path[:-2]):
-        return path[:-1], False
+    folder = path.removesuffix("/**") if path.endswith("/**") else path.removesuffix("/*")
+    if folder != path and not PATTERN_CHARACTERS & set(folder) and "" not in folder.split("/"):
+        return folder + "/", False
     parts = path.split("/")
     is_pattern = False
     for part in parts:
@@ -177,7 +181,7 @@ class UserPolicies:
         Return every stored row that could cover the request for the action (any action, if None): rows
         filed at the request and the folders above it, and for a folder every row filed below it.
 
-        Example: with "b/*" and "b/f/*.nii" held, "b/f/x.txt" -> the "b/*" row only
+        Example: with "b/**" and "b/f/*.nii" held, "b/f/x.txt" -> the "b/**" row only
         """
         if request.endswith("/"):
             found = list(self._filed_above(request, action, ANY_ENDING))
