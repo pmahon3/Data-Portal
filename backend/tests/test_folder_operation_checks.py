@@ -30,8 +30,6 @@ from policy_check import INSTANCE, USER, granted
 
 BUCKET = "bucket"
 
-# What the routes do today: they check the folder a new folder goes in, and a final /* reaches any depth
-ONE_LEVEL = pytest.mark.xfail(strict=True, reason="a final /* reaches every depth below the folder")
 
 
 class Agent:
@@ -142,7 +140,6 @@ def test_write_on_a_folder_at_any_depth_allows_replacing_its_files_by_folder_upl
     asyncio.run(endpoint.folder_upload_init(payload, {"preferred_username": "alice"}, session, users, policies, instances))
     assert sorted(agent.write_links) == ["bucket/over/sub/other.csv", "bucket/over/theirs.csv"]
 
-@pytest.mark.xfail(strict=True, reason="a final /* reaches every depth below the folder")
 def test_write_on_what_is_directly_in_a_folder_does_not_reach_its_subfolders_by_folder_upload(setup):
     agent, users, instances = setup
     policies = granted(("write", "bucket/over/*"))
@@ -155,7 +152,7 @@ def test_write_on_what_is_directly_in_a_folder_does_not_reach_its_subfolders_by_
 
 CREATED = [
     pytest.param("/f/", "new", True, id="directly in the folder"),
-    pytest.param("/f/a/", "new", False, id="inside a subfolder", marks=ONE_LEVEL),
+    pytest.param("/f/a/", "new", False, id="inside a subfolder"),
 ]
 
 
@@ -170,7 +167,7 @@ def test_write_on_what_is_directly_in_a_folder_creates_a_folder_there_and_no_dee
 
 ENSURED = [
     pytest.param("new", True, id="one folder directly in it"),
-    pytest.param("new/deeper", False, id="a folder inside that one", marks=ONE_LEVEL),
+    pytest.param("new/deeper", False, id="a folder inside that one"),
 ]
 
 
@@ -184,7 +181,6 @@ def test_write_on_what_is_directly_in_a_folder_ensures_a_path_one_level_deep(set
     assert refused(call) is not allowed
 
 
-@pytest.mark.xfail(strict=True, reason="a folder under a final ** is granted only where it leads to a file")
 def test_write_on_a_folder_at_any_depth_creates_folders_at_any_depth(setup):
     _agent, users, instances = setup
     policies = granted(("write", "bucket/f/**"))

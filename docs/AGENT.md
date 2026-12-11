@@ -125,7 +125,7 @@ Storage instances are managed through the backend `InstanceManager`.
 Important behavior:
 
 - Creating an instance also creates an in-memory storage agent.
-- Creating an instance automatically grants the creating admin an `admin` Casbin policy on resource `*`.
+- Creating an instance automatically grants the creating admin an `admin` Casbin policy on resource `**` (everything).
 - Deleting an instance removes it from MongoDB and attempts to close the in-memory agent connection.
 
 ## Authorization Model In Practice
@@ -154,7 +154,7 @@ This codebase uses path-based authorization, and the exact path format matters.
 
 - Policies target storage resources as strings.
 - Resource strings may represent bucket roots, folders, or exact file keys.
-- A policy path is `bucket/path/file.txt` (one file), `bucket/folder/*` (a folder and everything in it), `*` (everything) or a glob pattern (`bucket/folder/*.nii`, `bucket/folder/**/*.nii`, `study/sub-*/anat/*`). `covers()` in `core/utils/policy_paths.py` is the one definition of what a policy path covers: `model.conf`'s matcher calls it (`CasbinPolicyManager` registers it with the enforcer, and an enforcer built without it raises on every check) and so does `CasbinPolicyManager.get_allowed_actions`. It compares files and folders as text and matches patterns with `wcmatch`, each compiled once per process: in a pattern `*` skips hidden names, braces mean themselves, and a request with an empty part (`bucket//a.nii`) matches nothing. A path without `*` is compared exactly. A folder request (`bucket/folder/`) is allowed exactly when the folder leads to something the policy covers, so only those folders can be browsed. Requires `pycasbin` and `wcmatch` (both pinned).
+- A policy path is a glob matched against the whole path of a file or folder: `bucket/path/file.txt` (one file), `bucket/folder/*` (what is directly in a folder), `bucket/folder/**` (a folder at any depth), `**` (everything), or any other pattern (`bucket/folder/*.nii`, `bucket/folder/**/*.nii`, `study/sub-*/anat/*`). `*` is any run of characters inside one name, hidden names included, never a `/`; `**` is any number of folders and must be a whole part of the path (the save check refuses it anywhere else, and refuses `*` on its own); `?` and `[...]` are special in every path. A permission reaches only the depth it is written to: a subfolder `bucket/folder/*` matches is shown, and nothing inside it is granted. `covers()` in `core/utils/policy_paths.py` is the one definition of what a policy path covers: `model.conf`'s matcher calls it (`CasbinPolicyManager` registers it with the enforcer, and an enforcer built without it raises on every check) and so does `CasbinPolicyManager.get_allowed_actions`. It compares a path without `*`, `?` or `[` as text and matches any other with `wcmatch`, each compiled once per process: braces mean themselves, and a request with an empty part (`bucket//a.nii`) matches nothing. A folder request (`bucket/folder/`) is matched with its trailing slash, and is allowed exactly when the policy matches it or the folder leads to something the policy covers, so only those folders can be browsed. Creating a folder checks write on the new folder itself, and ensuring a folder path checks write on each folder along it. Requires `pycasbin` and `wcmatch` (both pinned).
 - S3 write/delete presigned URL generation expects an exact `bucket/key` resource.
 - The DB-backed tree builds resource strings differently for folders and files:
   - folders use bucket + normalized full path
@@ -231,7 +231,7 @@ The backend issues presigned URLs instead of proxying file content through the A
 
 Current behavior for the S3 agent:
 
-- `read` on `bucket/folder/*` covers every file in that folder
+- `read` on `bucket/folder/*` covers the files directly in that folder; `read` on `bucket/folder/**` covers every file at any depth below it
 - `write` and `delete` expect a single exact object path
 - the backend returns presigned URLs plus corresponding file paths
 

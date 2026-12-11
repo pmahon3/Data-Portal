@@ -24,16 +24,13 @@ from casbin.persist.adapter import load_policy_line
 from core.utils.policy_paths import covers
 from policy_check import MODEL, create, new_manager
 
-# What the save check does today, where the rule of one star inside a name and two stars anywhere differs
-ANY_DEPTH = pytest.mark.xfail(strict=True, reason="a final ** is refused when the policy is saved")
-STAR_ALONE = pytest.mark.xfail(strict=True, reason="* on its own is saved and grants everything")
 
 SAVED = [
     pytest.param("bucket/study/scan.nii.gz", "bucket/study/scan.nii.gz", id="a file"),
     pytest.param("bucket/study/*", "bucket/study/*", id="what is directly in a folder"),
-    pytest.param("bucket/study/**", "bucket/study/**", id="a folder at any depth", marks=ANY_DEPTH),
-    pytest.param("study/sub-*/**", "study/sub-*/**", id="folders chosen by name, at any depth", marks=ANY_DEPTH),
-    pytest.param("**", "**", id="everything", marks=ANY_DEPTH),
+    pytest.param("bucket/study/**", "bucket/study/**", id="a folder at any depth"),
+    pytest.param("study/sub-*/**", "study/sub-*/**", id="folders chosen by name, at any depth"),
+    pytest.param("**", "**", id="everything"),
     pytest.param("/bucket/study/*", "bucket/study/*", id="a leading / is dropped"),
     pytest.param("bucket/scan (1).nii", "bucket/scan (1).nii", id="matched brackets"),
     pytest.param("bucket/f/**/*.nii", "bucket/f/**/*.nii", id="an ending at any depth"),
@@ -51,7 +48,7 @@ REFUSED = [
     pytest.param("bucket/a[b.bin", "an unmatched bracket", id="an unmatched bracket"),
     pytest.param("bucket/a\tb.txt", "control characters", id="a control character"),
     pytest.param("*/a.txt", "bucket is named in full", id="a star in the bucket"),
-    pytest.param("*", "bucket is named in full", id="a star on its own", marks=STAR_ALONE),
+    pytest.param("*", "bucket is named in full", id="a star on its own"),
     pytest.param("**/a.txt", "bucket is named in full", id="two stars before a name"),
     pytest.param("bucket/a**b/x", "'**' is a whole part", id="a double star inside a name"),
     pytest.param("bucket/f/**.nii", "'**' is a whole part", id="a double star before an ending"),
@@ -66,7 +63,7 @@ ACTIONS = [
 ]
 
 LOADS_BACK = [
-    pytest.param("**", id="everything", marks=ANY_DEPTH),
+    pytest.param("**", id="everything"),
     pytest.param("bucket/scan (1).nii", id="matched brackets"),
     pytest.param("bucket/f/**/*.nii", id="an ending at any depth"),
     pytest.param("bucket/f/a[b]c[d]*", id="two pairs of brackets"),

@@ -1,16 +1,18 @@
 """
 Rewrite stored policy paths from regular expressions to the paths the policy matcher now reads. Run
 once per environment, from this build, straight after deploying it: the old matcher raises on a
-rewritten "*", and until this has run a policy in the old form grants almost nothing. It reports
+rewritten "**", and until this has run a policy in the old form grants almost nothing. It reports
 first and changes nothing unless asked.
 
     python -m core.services.policies.convert_paths           # report
     python -m core.services.policies.convert_paths --apply   # rewrite what can be rewritten
 
 A path that only uses regular expressions the way the policy form suggested (".*" for everything,
-"folder/.*" for a folder) is rewritten ("*", "folder/*"), without the leading "/" the form also
-suggested; run again, those are kept. Anything else that looks like a pattern is listed for a person
-to rewrite by hand, a glob pattern saved since included: it can't be told from a regular expression.
+"folder/.*" for a folder) is rewritten ("**", "folder/**"), without the leading "/" the form also
+suggested; the earlier literal forms of the same ("*" on its own, "folder/*") become "**" and
+"folder/**". Run it once, straight after deploying: "folder/*" now means what is directly in a folder, so
+a second run would widen a policy saved since. Anything else that looks like a pattern is listed for a person to rewrite by hand, a glob pattern saved
+since included: it can't be told from a regular expression.
 """
 
 import sys
@@ -26,16 +28,18 @@ PATTERN_CHARACTERS = set("*+?[](){}|^$\\")
 def literal(path: str) -> str | None:
     """The literal form of a stored policy path, or None if a person has to rewrite it.
 
-    Example: ".*" -> "*"; "/bucket/folder/.*" -> "bucket/folder/*"; "bucket/a.txt" -> "bucket/a.txt"
+    Example: ".*" -> "**"; "/bucket/folder/.*" -> "bucket/folder/**"; "bucket/a.txt" -> "bucket/a.txt"
+    Example: "bucket/folder/*" -> "bucket/folder/**"
     """
     # The policy form used to suggest a leading "/", which made a policy match nothing
     path = path.lstrip("/")
-    if path in (".*", "*"):
-        return "*"
+    if path in (".*", "*", "**"):
+        return "**"
     stem, wildcard = path, ""
-    # "folder/.*" is the old form of a folder; "folder/*" is one already rewritten
-    if path.endswith(("/.*", "/*")):
-        stem, wildcard = path[: path.rindex("/") + 1], "*"
+    # "folder/.*" and "folder/*" are the earlier forms of a folder at any depth; "folder/**" is one
+    # already rewritten
+    if path.endswith(("/.*", "/**", "/*")):
+        stem, wildcard = path[: path.rindex("/") + 1], "**"
     if PATTERN_CHARACTERS & set(stem):
         return None
     try:

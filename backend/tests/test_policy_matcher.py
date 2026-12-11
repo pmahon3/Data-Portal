@@ -24,22 +24,15 @@ import pytest
 from core.services.policies.models import Policy
 from policy_check import INSTANCE, USER, allowed, manager
 
-# What the matcher does today, where the rule of one star inside a name and two stars anywhere differs
-ONE_LEVEL = pytest.mark.xfail(strict=True, reason="a final /* reaches every depth below the folder")
-ANY_DEPTH = pytest.mark.xfail(strict=True, reason="a final ** is refused when the policy is saved")
-STAR_ALONE = pytest.mark.xfail(strict=True, reason="* on its own is saved and grants everything")
-HIDDEN = pytest.mark.xfail(strict=True, reason="a star skips hidden names")
-SPECIAL = pytest.mark.xfail(strict=True, reason="? and [...] mean themselves in a path without *")
-BY_NAME = pytest.mark.xfail(strict=True, reason="a folder whose name a pattern matches isn't shown")
 
 POLICY_SHAPES = [
     pytest.param(["bucket/a.txt"], "bucket/a.txt", True, id="a file covers itself"),
     pytest.param(["bucket/f/*"], "bucket/f/a.txt", True, id="one star covers what is directly in a folder"),
     pytest.param(["/bucket/f/*"], "bucket/f/a.txt", True, id="written with a leading /, it covers the same"),
-    pytest.param(["bucket/f/*"], "bucket/f/a/b.txt", False, id="one star reaches one level", marks=ONE_LEVEL),
-    pytest.param(["bucket/f/**"], "bucket/f/a/b.txt", True, id="two stars reach any depth", marks=ANY_DEPTH),
-    pytest.param(["**"], "other-bucket/x/y.txt", True, id="two stars alone cover everything", marks=ANY_DEPTH),
-    pytest.param(["*"], "other-bucket/x.txt", False, id="one star alone is refused", marks=STAR_ALONE),
+    pytest.param(["bucket/f/*"], "bucket/f/a/b.txt", False, id="one star reaches one level"),
+    pytest.param(["bucket/f/**"], "bucket/f/a/b.txt", True, id="two stars reach any depth"),
+    pytest.param(["**"], "other-bucket/x/y.txt", True, id="two stars alone cover everything"),
+    pytest.param(["*"], "other-bucket/x.txt", False, id="one star alone is refused"),
     pytest.param(["bucket/f"], "bucket/f/a.txt", False, id="a folder without /* covers nothing inside"),
     pytest.param(["*/a.txt"], "bucket/a.txt", False, id="a star in the bucket is refused"),
     pytest.param(["bucket/f/.*"], "bucket/f/.hidden", False, id="the old form grants no hidden file either"),
@@ -49,13 +42,11 @@ PATTERNS = [
     pytest.param(["bucket/f/*.nii"], "bucket/f/x.nii", True, id="an ending in a folder"),
     pytest.param(["bucket/f/*.nii"], "bucket/f/a/x.nii", False, id="an ending, not in subfolders"),
     pytest.param(["bucket/f/*.nii"], "bucket/f/x.txt", False, id="another ending"),
-    pytest.param(["bucket/f/*.nii"], "bucket/f/.x.nii", True, id="a star matches hidden names", marks=HIDDEN),
+    pytest.param(["bucket/f/*.nii"], "bucket/f/.x.nii", True, id="a star matches hidden names"),
     pytest.param(["bucket/f/**/*.nii"], "bucket/f/x.nii", True, id="any depth: directly in the folder"),
     pytest.param(["bucket/f/**/*.nii"], "bucket/f/a/b/c/x.nii", True, id="any depth: three folders down"),
-    pytest.param(["bucket/f/**/*.nii"], "bucket/f/.h/x.nii", True, id="any depth: through a hidden folder",
-                 marks=HIDDEN),
-    pytest.param(["s/sub-*/**"], "s/sub-01/a/b/x.nii", True, id="folders chosen by name, at any depth",
-                 marks=ANY_DEPTH),
+    pytest.param(["bucket/f/**/*.nii"], "bucket/f/.h/x.nii", True, id="any depth: through a hidden folder"),
+    pytest.param(["s/sub-*/**"], "s/sub-01/a/b/x.nii", True, id="folders chosen by name, at any depth"),
     pytest.param(["s/sub-*/**"], "s/other/x.nii", False, id="a folder the name doesn't match"),
     pytest.param(["s/sub-*/anat/*"], "s/sub-01/anat/x.nii", True, id="a subfolder of every participant"),
     pytest.param(["s/sub-*/anat/*"], "s/sub-01/func/x.nii", False, id="another subfolder of a participant"),
@@ -64,11 +55,9 @@ PATTERNS = [
     pytest.param(["bucket/f/a?*.txt"], "bucket/f/a1.txt", True, id="a ? is one character"),
     pytest.param(["bucket/f/scan[12]*"], "bucket/f/scan2.nii", True, id="brackets list characters"),
     pytest.param(["bucket/f/scan[12]*"], "bucket/f/scan3.nii", False, id="a character not listed"),
-    pytest.param(["bucket/f/x?.nii"], "bucket/f/x1.nii", True, id="a ? is one character without a star too",
-                 marks=SPECIAL),
+    pytest.param(["bucket/f/x?.nii"], "bucket/f/x1.nii", True, id="a ? is one character without a star too"),
     pytest.param(["bucket/f/x?.nii"], "bucket/f/x12.nii", False, id="a ? is only one character"),
-    pytest.param(["bucket/f/x[12].nii"], "bucket/f/x1.nii", True, id="brackets list characters without a star too",
-                 marks=SPECIAL),
+    pytest.param(["bucket/f/x[12].nii"], "bucket/f/x1.nii", True, id="brackets list characters without a star too"),
     pytest.param(["bucket/f/x[12].nii"], "bucket/f/x3.nii", False, id="a character not listed, without a star"),
     pytest.param(["bucket/f/*.nii"], "bucket//f/x.nii", False, id="a doubled slash names another path"),
     pytest.param(["bucket/f/*.nii"], "bucket/f//x.nii", False, id="a doubled slash in the folder"),
@@ -77,16 +66,12 @@ PATTERNS = [
 ]
 
 REQUEST_PLACES = [
-    pytest.param(["bucket/f/**"], "bucket/f/a/b/c/d/e.txt", True, id="deep inside a folder at any depth",
-                 marks=ANY_DEPTH),
-    pytest.param(["bucket/f/*"], "bucket/f/a/b/c/d/e.txt", False, id="deep inside, one star reaches one level",
-                 marks=ONE_LEVEL),
+    pytest.param(["bucket/f/**"], "bucket/f/a/b/c/d/e.txt", True, id="deep inside a folder at any depth"),
+    pytest.param(["bucket/f/*"], "bucket/f/a/b/c/d/e.txt", False, id="deep inside, one star reaches one level"),
     pytest.param(["bucket/f/*"], "bucket/f/", True, id="the folder one star is written in, to browse"),
     pytest.param(["bucket/f/*"], "bucket/f/a/", True, id="a subfolder one star matches by name is shown"),
-    pytest.param(["bucket/f/*"], "bucket/f/a/c/", False, id="nothing inside a subfolder matched by name",
-                 marks=ONE_LEVEL),
-    pytest.param(["bucket/f/**"], "bucket/f/a/b/", True, id="a folder at any depth under two stars",
-                 marks=ANY_DEPTH),
+    pytest.param(["bucket/f/*"], "bucket/f/a/c/", False, id="nothing inside a subfolder matched by name"),
+    pytest.param(["bucket/f/**"], "bucket/f/a/b/", True, id="a folder at any depth under two stars"),
     pytest.param(["bucket/a/b/c.txt"], "bucket/a/", True, id="a folder above a granted file, to browse"),
     pytest.param(["bucket/a/b/c.txt"], "bucket/x/", False, id="a sibling of the path to a granted file"),
     pytest.param(["bucket/a.txt"], "bucket/a.txt/b", False, id="a path under a granted file"),
@@ -102,13 +87,10 @@ FOLDERS_TO_PATTERNS = [
     pytest.param(["bucket/f/**/*.nii"], "bucket/f/a/b/", True, id="a subfolder, at any depth"),
     pytest.param(["s/sub-*/anat/*"], "s/sub-01/func/", False, id="a sibling the pattern skips"),
     pytest.param(["bucket/*.csv"], "bucket/any/", False, id="no folder, for a pattern on the bucket's own files"),
-    pytest.param(["bucket/study*"], "bucket/study-1/", True, id="a folder the pattern matches by name is shown",
-                 marks=BY_NAME),
-    pytest.param(["bucket/f/*.nii"], "bucket/f/a.nii/", True, id="a folder with the pattern's ending is shown",
-                 marks=BY_NAME),
+    pytest.param(["bucket/study*"], "bucket/study-1/", True, id="a folder the pattern matches by name is shown"),
+    pytest.param(["bucket/f/*.nii"], "bucket/f/a.nii/", True, id="a folder with the pattern's ending is shown"),
     pytest.param(["s/sub-[0-9][0-9]/anat/*.nii"], "s/sub-01/anat/", True, id="brackets before the first star"),
-    pytest.param(["bucket/f/**/*.nii"], "bucket/f/.hidden/", True, id="a hidden folder under any depth",
-                 marks=HIDDEN),
+    pytest.param(["bucket/f/**/*.nii"], "bucket/f/.hidden/", True, id="a hidden folder under any depth"),
 ]
 
 # A small tree for the property below: hidden names, a folder and a file with the same name
@@ -117,7 +99,7 @@ TREE_FILES = ["x.nii", "a.txt", ".x.nii", "s.csv", "sub-01"]
 LEADS_TO = [
     "b/f/*",
     "b/*",
-    pytest.param("b/f/**", marks=ANY_DEPTH),
+    "b/f/**",
     "b/sub-*/anat/*",
     "b/sub-[0-9][0-9]/*/a.txt",
     "b/f/**/*.nii",
@@ -138,8 +120,7 @@ TEXT = [
     pytest.param(["bucket/Shared/a.txt"], "bucket/shared/a.txt", False, id="case in a policy"),
     pytest.param(["bucket/f/*"], "bucket/f/a[b.bin", True, id="an open bracket in a granted folder"),
     pytest.param(["bucket/scan (1).nii"], "bucket/scan (1).nii", True, id="matched brackets in a file"),
-    pytest.param(["bucket/scan[1].nii"], "bucket/scan1.nii", True, id="brackets list characters without a star",
-                 marks=SPECIAL),
+    pytest.param(["bucket/scan[1].nii"], "bucket/scan1.nii", True, id="brackets list characters without a star"),
     pytest.param(["bucket/ok.txt"], "bucket/a[b.bin", False, id="a bracket does not break another grant"),
     pytest.param(["bucket/a.txt"], "bucket/*", False, id="a star in a request is not a wildcard"),
 ]

@@ -384,8 +384,11 @@ async def create_folder(
     parent = (await session.execute(
         select(Folder).where(Folder.id == payload.parent_id, Folder.bucket == payload.bucket)
     )).scalar_one()
-    policy = Policy(user_uuid=user_uuid, instance_uuid=instance_uuid, resource=resource_for_folder(payload.bucket,
-                                                                                                   parent.full_path), action="write")
+    # Write on the new folder itself: a permission reaches only the depth it is written to, so write on
+    # "bucket/f/*" creates folders in f and none inside its subfolders
+    new_folder = join_child_full_path(normalize_folder_full_path(parent.full_path), payload.name)
+    policy = Policy(user_uuid=user_uuid, instance_uuid=instance_uuid,
+                    resource=resource_for_folder(payload.bucket, new_folder), action="write")
     policy_or_403(policy_manager, policy)
 
     tree_svc = TreeService(session)
@@ -412,16 +415,18 @@ async def ensure_folder_path(
         select(Folder).where(Folder.id == payload.parent_id, Folder.bucket == payload.bucket)
     )).scalar_one()
 
-    # Apply the same write-permission check as normal file uploads: the user
-    # must have write access on the selected parent folder before nested
-    # folders can be created under it.
-    policy = Policy(
-        user_uuid=user_uuid,
-        instance_uuid=instance_uuid,
-        resource=resource_for_folder(payload.bucket, parent.full_path),
-        action="write",
-    )
-    policy_or_403(policy_manager, policy)
+    # Write on every folder of the path, each checked as itself: a permission reaches only the depth it
+    # is written to, so write on "bucket/f/*" ensures "a" under f and not "a/b". An empty path ensures the
+    # parent itself
+    folder_paths = folder_full_paths_for_relative_file(parent.full_path, payload.relative_path.strip("/") + "/")
+    for folder_path in folder_paths or [parent.full_path]:
+        policy = Policy(
+            user_uuid=user_uuid,
+            instance_uuid=instance_uuid,
+            resource=resource_for_folder(payload.bucket, folder_path),
+            action="write",
+        )
+        policy_or_403(policy_manager, policy)
 
     tree_svc = TreeService(session)
     # Example:

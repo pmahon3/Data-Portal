@@ -26,6 +26,7 @@ from core.services.instances import (
 from core.services.policies import CasbinPolicyManager
 from core.services.policies import Policy
 from core.services.projects import AbstractProjectManager, ProjectNotFoundError
+from core.utils.policy_paths import ANY_DEPTH
 from api.v0_1.common.models import (
     CreateInstanceOut,
     CreatedInstanceOut,
@@ -263,7 +264,7 @@ async def create_instance(
     new_admin_policy = Policy(
         user_uuid=user_uuid,
         instance_uuid=instance_uuid,
-        resource='*',
+        resource=ANY_DEPTH,
         action='admin'
     )
     
