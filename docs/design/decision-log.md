@@ -155,7 +155,14 @@ Before (`sub-N/*` read at any depth) and after (`sub-N/**`, then `sub-N/anat/*`)
 | Narrowed Casbin, before | 27 µs | 57 ms | 511 ms |
 | Narrowed Casbin, after | 34 µs, 30 µs | 71 ms, 65 ms | 654 ms, 596 ms |
 
-Every figure is inside AC-11's targets (1 ms, 200 ms, 1 s). Two sets of runs differed by up to 17%, so
+These figures time the file tree's call (`get_allowed_actions`), and there every figure is inside AC-11's
+targets (1 ms, 200 ms, 1 s). The S3 routes check differently. With the narrowed enforcer, a listing or a
+folder operation checks each file through `validate_policy`, about 25 µs a check: a 10,000-entry listing
+takes about 0.25 s and a 100,000-file folder 2.4–3.1 s, outside the 200 ms and 1 s targets. The index
+checks them in one call (`validate_resources`): about 22 ms and 0.22 s. Measured 11–12 December 2026 on
+`feat/path-stars`, `perf/casbin-narrowed` and `perf/policy-index` with `**` (one machine, two runs,
+not yet repeated by anyone else). Corrected 12 December 2026: this section first said every figure was
+inside the targets. Two sets of runs differed by up to 17%, so
 the index's change is within that spread; the narrowed enforcer's listings are 14–28% slower, a cause
 not yet measured. `tests/test_policy_index.py` and `tests/test_narrowed_enforcer.py` time both folder
 shapes against the targets.
