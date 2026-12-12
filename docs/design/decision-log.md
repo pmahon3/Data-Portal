@@ -159,7 +159,13 @@ These figures time the file tree's call (`get_allowed_actions`), and there every
 targets (1 ms, 200 ms, 1 s). The S3 routes check differently. With the narrowed enforcer, a listing or a
 folder operation checks each file through `validate_policy`, about 25 µs a check: a 10,000-entry listing
 takes about 0.25 s and a 100,000-file folder 2.4–3.1 s, outside the 200 ms and 1 s targets. The index
-checks them in one call (`validate_resources`): about 22 ms and 0.22 s. Measured 11–12 December 2026 on
+checks them in one call (`validate_resources`): about 22 ms and 0.22 s. Across 169 shapes of a
+100,000-file folder (depth, breadth, where the grants sit, patterns), the narrowed enforcer took 1.3–48 s
+and the index 0.16–35 s (some of the narrowed enforcer's were timed only before its patterns were
+compiled); on both, many patterns that need the files' own ending cost most. Deep, wide
+trees cost the narrowed enforcer more (up to 5.9 s), partly because its cache of rows filed above each
+folder is emptied at 4,096 entries, and its first pass over 100,000 folder grants, before their patterns
+are compiled, took 20–54 s. Measured 11–12 December 2026 on
 `feat/path-stars`, `perf/casbin-narrowed` and `perf/policy-index` with `**` (one machine, two runs,
 not yet repeated by anyone else). Corrected 12 December 2026: this section first said every figure was
 inside the targets. Two sets of runs differed by up to 17%, so
