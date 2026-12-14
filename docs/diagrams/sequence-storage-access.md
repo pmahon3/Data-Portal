@@ -9,7 +9,7 @@ is downloaded directly; multiple files are assembled asynchronously into a ZIP.
 flowchart TD
     A["User selects files or folders"] --> B["Frontend<br/>POST /api/tree/bundle/zip"]
     B --> C["Backend authenticates user<br/>and resolves files from PostgreSQL"]
-    C --> D["Casbin authorizes read access<br/>for each file"]
+    C --> D["Policy manager authorizes read access<br/>for each file"]
     D -->|Denied| E["Return an access error"]
     D -->|Allowed| F["S3 Agent creates presigned<br/>source-file URLs"]
     F --> G{"One authorized file?"}
@@ -37,7 +37,7 @@ flowchart TD
 
     B -->|Single file| C["Frontend initializes single-file upload<br/>POST /api/tree/files/upload/init"]
     C --> D["Backend authenticates user<br/>and builds the S3 object key"]
-    D --> E["Casbin authorizes write access"]
+    D --> E["Policy manager authorizes write access"]
     E -->|Denied| F["Return an access error"]
     E -->|Allowed| G["Create pending file row<br/>and presigned PUT URL"]
     G --> H["Browser uploads file bytes<br/>directly to S3 storage"]
@@ -57,56 +57,57 @@ flowchart TD
 
 ## File Tree Loading
 
-Loading directory structure from storage backend.
+The asset tree on an endpoint card (`useEndpointAssetTree.js`) reads folders and files from
+PostgreSQL (`file_tree_db.py`), not from storage, and asks the policy manager about each one it
+would show, through one walker per request. Browsing loads the roots, then a folder's children when
+it's opened; searching loads the whole tree once. The walker decides each child in one step from its
+folder, from the user's policy tree: see
+[Access Check Sequences](./sequence-access-check.md).
 
 ```mermaid
 sequenceDiagram
     actor User
     participant Frontend
-    participant Backend
-    participant Casbin
-    participant S3Agent
-    participant S3Storage
+    participant Backend as file_tree_db
+    participant DB as PostgreSQL
+    participant PolicyManager
+    participant Walker
 
-    User->>Frontend: Navigate to Storage Instance
-    Frontend->>Backend: GET /api/asset/user-assets-data<br/>Bearer {token}
-
-    Backend->>Backend: Validate JWT Token
-    Backend->>Casbin: enforce(user_id, instance_uuid, list)
-
-    alt List Allowed
-        Casbin->>Backend: true (ALLOW)
-
-        Backend->>S3Agent: load_file_tree()<br/>(instance_uuid)
-
-        S3Agent->>S3Agent: Get Instance Config<br/>(bucket, prefix)
-
-        loop Paginated Listing
-            S3Agent->>S3Storage: list_objects_v2()<br/>Bucket={bucket}<br/>Prefix={prefix}<br/>MaxKeys=1000
-
-            S3Storage->>S3Agent: Object List<br/>{objects[], is_truncated}
-
-            S3Agent->>S3Agent: Build File Tree<br/>(parse keys, create hierarchy)
-
-            alt More Objects
-                S3Agent->>S3Agent: Store ContinuationToken
-            end
-        end
-
-        S3Agent->>S3Agent: Apply Resource Filters<br/>(Casbin resource patterns)
-
-        S3Agent->>Backend: FileTree<br/>{folders[], files[]}
-
-        Backend->>Frontend: 200 OK<br/>{file_tree, metadata}
-
-        Frontend->>Frontend: Render Tree View
-        Frontend->>User: Display Files/Folders
-
-    else List Denied
-        Casbin->>Backend: false (DENY)
-        Backend->>Frontend: 403 Forbidden
-        Frontend->>User: Access Denied
+    User->>Frontend: Open an endpoint's read, write or delete tab
+    Frontend->>Backend: GET /api/tree/dashboard/{instance}/children?access={access}<br/>Bearer {token}
+    Backend->>PolicyManager: walker(user, instance, [access])
+    Backend->>DB: the root folders of the endpoint's buckets
+    loop each root
+        Backend->>Walker: allowed_actions(root)
     end
+    Backend->>Frontend: 200 OK {access, parent_id: null, assets: the roots the user may use}
+
+    User->>Frontend: Open a folder
+    Frontend->>Backend: GET /api/tree/dashboard/{instance}/children?access={access}&parent_id={id}
+    Backend->>PolicyManager: walker(user, instance, [access])
+    Backend->>DB: the folder
+    alt no such folder
+        Backend->>Frontend: 404 Not Found
+    end
+    Backend->>Walker: allowed_actions(folder)
+    alt not allowed
+        Backend->>Frontend: 403 Forbidden
+    end
+    Backend->>DB: the folder's child folders, then its files
+    loop each child folder and file
+        Backend->>Walker: allowed_actions(child): one step from the folder
+    end
+    Backend->>Frontend: 200 OK {access, parent_id, assets: only the children allowed}
+
+    User->>Frontend: Search the tree
+    Frontend->>Backend: GET /api/tree/dashboard/{instance}?access={access}
+    Backend->>PolicyManager: walker(user, instance, [access])
+    Backend->>DB: the root folders, then every folder and file in each root's bucket
+    loop each root, then each folder and file whose folder was allowed
+        Backend->>Walker: allowed_actions(path)
+    end
+    Backend->>Frontend: 200 OK {access, assets: the whole allowed tree}
+    Frontend->>User: Filter the tree locally
 ```
 
 ## Folder Download (ZIP)
@@ -118,7 +119,7 @@ sequenceDiagram
     actor User
     participant Frontend
     participant Backend
-    participant Casbin
+    participant PolicyManager
     participant S3Agent
     participant S3Storage
 
@@ -126,10 +127,10 @@ sequenceDiagram
     Frontend->>Backend: GET /api/asset/download-folder<br/>Bearer {token}<br/>instance_name={name}&resource=data/reports/
 
     Backend->>Backend: Validate JWT Token
-    Backend->>Casbin: enforce(user_id, instance_uuid, read)
+    Backend->>PolicyManager: validate_policy(user_id, instance_uuid, path, read)
 
     alt Access Allowed
-        Casbin->>Backend: true (ALLOW)
+        PolicyManager->>Backend: true (ALLOW)
 
         Backend->>S3Agent: list_folder_contents()<br/>(instance_uuid, path)
 
@@ -179,8 +180,7 @@ sequenceDiagram
     Frontend->>Backend: POST /api/admin/instances/<br/>Bearer {token}<br/>{flavour: "s3", config: {...}}
 
     Backend->>Backend: Validate Admin Token
-    Backend->>Casbin: enforce(admin_id, admin, create_instance)
-    Casbin->>Backend: true (ALLOW)
+    Backend->>Backend: require_admin_or_manager<br/>(Keycloak realm roles)
 
     Backend->>Backend: Generate instance_uuid<br/>uuid5(NAMESPACE_DNS, name)
 
@@ -230,8 +230,7 @@ sequenceDiagram
     Frontend->>Backend: DELETE /api/admin/instances/{uuid}<br/>Bearer {token}
 
     Backend->>Backend: Validate Admin Token
-    Backend->>Casbin: enforce(admin_id, admin, delete_instance)
-    Casbin->>Backend: true (ALLOW)
+    Backend->>Backend: require_admin<br/>(Keycloak realm roles)
 
     Backend->>InstanceMgr: get_instance_by_uuid(uuid)
     InstanceMgr->>Backend: Instance Details
