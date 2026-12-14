@@ -117,8 +117,7 @@ def manager(resources: list[str], action: str = "read") -> CasbinPolicyManager:
     for resource in resources:
         saved = create(resource, action)
         if isinstance(saved, Policy):
-            policy_manager.enforcer.add_policy(str(saved.user_uuid), str(saved.instance_uuid), saved.resource,
-                                               saved.action)
+            policy_manager.add_policy(saved)
     return policy_manager
 
 
@@ -126,7 +125,7 @@ def granted(*grants: tuple[str, str]) -> CasbinPolicyManager:
     """The policy manager with (action, path) stored for USER as written, without the save check."""
     policy_manager = new_manager()
     for action, resource in grants:
-        policy_manager.enforcer.add_policy(str(USER), str(INSTANCE), resource, action)
+        policy_manager.add_policy(Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=resource, action=action))
     return policy_manager
 
 
