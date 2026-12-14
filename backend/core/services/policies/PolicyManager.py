@@ -1,6 +1,5 @@
 import os
 import threading
-from collections import defaultdict
 from uuid import UUID
 
 from casbin import Enforcer
@@ -46,12 +45,9 @@ class PolicyManager:
         self.enforcer = Enforcer(os.environ['ENFORCER_MODEL'], adapter, enable_log=False)
         self.enforcer.enable_auto_save(True)
         # Decisions are made from each user's policy tree on each storage instance, built from the
-        # enforcer's policies: the policies grouped by user and instance, the trees built so far, and the
-        # (user, instance) pairs changed since they were grouped (None: group every policy again).
-        # Changed, read and built under the lock.
-        self._grouped: dict = {}
+        # enforcer's policies at their first check and dropped when their policies change. Read, built and
+        # dropped under the lock.
         self._trees: dict = {}
-        self._stale: set | None = None
         self._trees_lock = threading.Lock()
         self._actions = ['read', 'write', 'share']
 
@@ -209,7 +205,7 @@ class PolicyManager:
         try:
             self.enforcer.remove_filtered_policy(0, user_uuid.__str__())
         finally:
-            # On every storage instance: every policy is grouped again
+            # On every storage instance: every tree is dropped
             self._changed(None)
         return True
 
@@ -257,49 +253,31 @@ class PolicyManager:
 
     def _changed(self, touched: tuple[str, str] | None) -> None:
         """
-        Note a change to the policies of one user on one storage instance (None: of anyone), so their
-        policies are read again, and their tree built, at their next check.
+        Drop the tree of one user on one storage instance (None: every tree) after a change to their
+        policies, so it's built again from what's stored at their next check.
         """
         with self._trees_lock:
             if touched is None:
-                self._stale, self._trees = None, {}
-            elif self._stale is not None:
-                self._stale.add(touched)
+                self._trees = {}
+            else:
                 self._trees.pop(touched, None)
 
     def _tree(self, user_uuid: str, instance_uuid: str) -> PolicyTree:
         """
-        Return a user's policy tree on a storage instance. After a change, the policies of the users and
-        instances it touched are read again, once, and their trees built at their next check; at the first
-        check, or after a change that could touch anyone, every policy is grouped again.
+        Return a user's policy tree on a storage instance, built from their stored policies at their first
+        check and kept until one of them changes.
         """
         key = (user_uuid, instance_uuid)
         tree = self._trees.get(key)
         if tree is not None:
             return tree
-        # Read under the lock, which a change takes once the enforcer has it: a tree built from what was
-        # read before the change is dropped by it, and one built after reads it
+        # Read and built under the lock, which a change takes once the enforcer has it: a tree built from
+        # what was read before the change is dropped by it, and one built after reads it
         with self._trees_lock:
-            if self._stale is None:
-                grouped = defaultdict(list)
-                for p_sub, p_dom, p_obj, p_act, *_ in self._stored():
-                    grouped[p_sub, p_dom].append((p_obj, p_act))
-                self._grouped, self._trees, self._stale = grouped, {}, set()
-            elif self._stale:
-                stale, users = self._stale, {user for user, _ in self._stale}
-                found = defaultdict(list)
-                # One pass over what's stored, looking at each policy's user first
-                for row in self._stored():
-                    if row[0] in users and (row[0], row[1]) in stale:
-                        found[row[0], row[1]].append((row[2], row[3]))
-                for pair in stale:
-                    self._grouped.pop(pair, None)
-                    if found.get(pair):
-                        self._grouped[pair] = found[pair]
-                self._stale = set()
             tree = self._trees.get(key)
             if tree is None:
-                tree = PolicyTree(self._grouped.get(key, ()))
+                tree = PolicyTree([(p_obj, p_act) for p_sub, p_dom, p_obj, p_act, *_ in self._stored()
+                                   if p_sub == user_uuid and p_dom == instance_uuid])
                 self._trees[key] = tree
             return tree
 

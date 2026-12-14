@@ -136,7 +136,7 @@ def test_the_deciding_diagram_shows_the_calls_a_decision_makes_in_order(monkeypa
         )
 
     runs = [
-        # The first check after a change: the policies are grouped and Alice's tree is built
+        # The first check after a change: Alice's tree is built from her stored policies
         tracer.run(check("b/study/sub-07/anat/t1.nii")),
         # Her tree is kept: a held folder on the way up
         tracer.run(check("b/study/sub-01/func/run1.nii")),

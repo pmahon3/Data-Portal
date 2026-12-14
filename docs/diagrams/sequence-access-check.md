@@ -66,10 +66,9 @@ costs one step per child. `backend/tests/test_policy_manager_trees.py` times the
 
 ## When a user's tree exists
 
-Trees are built on demand, not at startup or when a policy is saved. At the first check after startup,
-the policy manager groups Casbin's copy of the policies by user and instance; a user's tree is built
-from their group at their first check, kept for their later checks, and dropped when one of their
-policies changes.
+Trees are built on demand, not at startup or when a policy is saved. A user's tree is built from their
+policies in Casbin's copy at their first check, kept for their later checks, and dropped when one of
+their policies changes. A run of changes with no check between them costs one build, at the next check.
 
 ```mermaid
 %% check: tree-lifecycle
