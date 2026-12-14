@@ -128,8 +128,6 @@ def test_a_folders_children_are_those_one_check_each_allows(parent, monkeypatch)
             _children(parent, "read", monkeypatch)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="the file tree checks each folder and file from the top, matching every policy")
 def test_the_full_tree_decides_each_folder_and_file_in_one_step_from_its_folder(monkeypatch):
     stepped = _steps(monkeypatch)
     _full_tree("read")
@@ -138,8 +136,6 @@ def test_the_full_tree_decides_each_folder_and_file_in_one_step_from_its_folder(
     assert sum(stepped.values()) == 1 + 5 + 6, stepped
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="the file tree checks each folder and file from the top, matching every policy")
 def test_a_folders_children_are_each_decided_in_one_step_from_the_folder(monkeypatch):
     stepped = _steps(monkeypatch)
     _children(2, "read", monkeypatch)

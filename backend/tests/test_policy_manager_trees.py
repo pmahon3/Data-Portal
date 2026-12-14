@@ -23,9 +23,6 @@ def _policy(resource: str, action: str = "read", user=USER, instance=INSTANCE) -
     return Policy(user_uuid=user, instance_uuid=instance, resource=resource, action=action)
 
 
-NO_TREES = "the policy manager matches a path against every stored policy, through Casbin's matcher"
-
-
 def _decides(policy_manager, resource: str, action: str = "read") -> bool:
     policy = Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=resource, action=action)
     by_routes = policy_manager.validate_policy(policy)
@@ -50,7 +47,6 @@ def test_another_users_change_leaves_a_decision_as_it_was():
     assert not _decides(policy_manager, "b/f/x.nii", "write")
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason=NO_TREES)
 def test_a_change_for_another_user_leaves_this_users_tree_as_it_was(monkeypatch):
     policy_manager = granted(("read", "b/f/*"))
     assert _decides(policy_manager, "b/f/x.nii")
@@ -105,7 +101,6 @@ def test_every_change_the_manager_makes_is_seen_at_the_next_check():
     assert not on(elsewhere, "b/f/x")
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason=NO_TREES)
 def test_a_folder_operation_decides_its_files_in_one_call_as_one_check_each_would():
     policy_manager = granted(("read", "b/f/*"), ("read", "b/g/*.nii"), ("write", "b/h/x.txt"))
     paths = ["b/f/a.txt", "b/g/a.nii", "b/g/a.txt", "b/h/x.txt", "b/f/../h/x.txt", "b/f/", "b/zz/a", "b//f/a.txt"]
@@ -148,7 +143,6 @@ def test_checks_running_beside_changes_end_on_the_last_change():
     assert _decides(policy_manager, "b/keep/x.nii")
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason=NO_TREES)
 def test_a_walker_answers_as_get_allowed_actions_does_for_every_path_it_is_asked():
     rng = random.Random(20261215)
     policies = [("read", "b/f/*"), ("write", "b/f/*.nii"), ("*", "b/g/**"), ("read", "b/h/x.txt"), ("write", "**/raw")]
@@ -166,7 +160,6 @@ def test_a_walker_answers_as_get_allowed_actions_does_for_every_path_it_is_asked
                             if is_safe_request_path(path) else [])
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=NO_TREES)
 @pytest.mark.parametrize("grant", ["b/study/sub-{:04d}/**", "b/study/sub-{:04d}/anat/*"],
                          ids=["a folder at any depth", "what is directly in a folder"])
 def test_a_decision_stays_within_the_targets_with_ten_thousand_policies_stored(grant):
