@@ -24,8 +24,6 @@ NAMES = ["b", "c", "f", "sub-01", "anat", ".hidden", "t1.nii", "T1.NII", "a?.txt
 WILDS = ["*", "sub-*", "*.nii", "**", "?1.nii", "[ab]*", "t?.nii", "[!a]*", "[a-c]*", "a\\*", "*]", "[a"]
 # Paths written without the save check: decided as covers() decides them all the same
 UNCHECKED = ["", ".", "..", "a**b", "**x"]
-MISSING = pytest.mark.xfail(strict=True, raises=ImportError,
-                            reason="no policy tree yet: a path is decided by matching it against every policy")
 
 
 def _tree(policies):
@@ -113,7 +111,6 @@ def _steps(monkeypatch) -> Counter:
     return stepped
 
 
-@MISSING
 @pytest.mark.parametrize("checked", [True, False], ids=["saved policies", "policies written without the save check"])
 def test_the_policy_tree_answers_as_covers_does_over_every_policy(checked):
     rng = random.Random(20261213 + checked)
@@ -138,7 +135,6 @@ def test_the_policy_tree_answers_as_covers_does_over_every_policy(checked):
                ["everything", "directly in a folder", "a folder at any depth", "pattern", "file"]) >= 30, shapes
 
 
-@MISSING
 def test_full_and_dead_hold_for_everything_below_and_dead_is_exactly_not_covered():
     rng = random.Random(20261214)
     full_folders = dead_folders = 0
@@ -187,7 +183,6 @@ SHAPES = [
 ]
 
 
-@MISSING
 @pytest.mark.parametrize("policy, covered, not_covered", SHAPES)
 def test_each_shape_of_grant_reaches_only_the_depth_it_is_written_to(policy, covered, not_covered):
     tree = _tree([(policy, "read")])
@@ -197,7 +192,6 @@ def test_each_shape_of_grant_reaches_only_the_depth_it_is_written_to(policy, cov
         assert tree.decide(request, "read") is expected, request
 
 
-@MISSING
 def test_the_policy_tree_answers_as_covers_does_for_paths_written_without_the_save_check():
     policies = [("*/raw/*", "read"), ("b/a?.txt", "read"), ("b/f/", "write"), ("b//x.nii", "read"),
                 ("b/f/**/*.nii", "read"), ("b/[ab]*/x", "read"), ("/c/x", "read"), ("b/./y", "read"),
@@ -212,7 +206,6 @@ def test_the_policy_tree_answers_as_covers_does_for_paths_written_without_the_sa
         assert tree.decide_all(requests, action) == expected, action
 
 
-@MISSING
 def test_a_child_is_decided_from_its_folders_state_in_one_step_without_matching_the_policies(monkeypatch):
     # A listing steps each child from its folder's state: deciding one costs lookups, not a walk back up
     # the folders above it or a match against the held policies (AC-11)
@@ -243,7 +236,6 @@ def test_a_child_is_decided_from_its_folders_state_in_one_step_without_matching_
     assert tree.full(tree.step(state, "all/")) and tree.dead(tree.step(state, "gone/"))
 
 
-@MISSING
 def test_many_paths_are_decided_stepping_each_folder_they_share_once_and_nothing_below_a_dead_one(monkeypatch):
     tree = _tree([("b/f/*", "read"), ("b/g/**", "read")])
     paths = [f"b/{folder}/{name}" for folder in ("f", "g", "h") for name in ("x.nii", "y.nii", "s/z.nii")]
@@ -256,7 +248,6 @@ def test_many_paths_are_decided_stepping_each_folder_they_share_once_and_nothing
     assert stepped["x.nii"] == 2 and stepped["s/"] == 2 and stepped["z.nii"] == 2
 
 
-@MISSING
 def test_a_walker_answers_as_one_check_each_would_and_steps_each_child_once_from_its_folder(monkeypatch):
     policies = [("b/f/*", "read"), ("b/f/*.nii", "write"), ("b/g/**", "*")]
     tree = _tree(policies)
