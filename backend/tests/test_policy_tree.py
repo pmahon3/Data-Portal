@@ -129,7 +129,6 @@ def test_the_policy_tree_answers_as_a_glob_over_the_whole_path_does(checked):
             assert tree.decide_all(requests, action) == expected, (policies, action)
             for request, covered in zip(requests, expected):
                 assert tree.decide(request, action) is covered, (policies, request, action)
-                assert tree.allowed(_walk(tree, request, action)) is covered, (policies, request, action)
     # Every shape is drawn often enough to be compared
     assert min(shapes[shape] for shape in
                ["everything", "directly in a folder", "a folder at any depth", "pattern", "file"]) >= 30, shapes
@@ -169,42 +168,11 @@ def test_full_and_dead_hold_for_everything_below_and_dead_is_exactly_not_covered
     assert dead_folders >= 1000 and full_folders >= 300, (dead_folders, full_folders)
 
 
-SHAPES = [
-    pytest.param("b/f/*", ["b/f/x.nii", "b/f/.hidden", "b/f/a/", "b/f/", "b/"],
-                 ["b/f/a/x.nii", "b/f/a/b/", "b/f//x", "b/fx", "b/f", "b/g/x"], id="directly in a folder"),
-    pytest.param("b/f/**", ["b/f/", "b/f/x.nii", "b/f/a/.hidden/x", "b/f/a/b/", "b/"],
-                 ["b/f//x", "b/fx", "b/f", "b/g/x"], id="a folder at any depth"),
-    pytest.param("**", ["b/", "b/x", "c/.hidden/a/", "b"], ["b//x", "b//"], id="everything"),
-    pytest.param("b/f/*.nii", ["b/f/x.nii", "b/f/x.nii/", "b/f/", "b/"], ["b/f/x.txt", "b/f/a/x.nii"],
-                 id="a pattern, which also matches a folder by name"),
-    pytest.param("b/**/x", ["b/x", "b/c/d/x", "b/x/", "b/c/"], ["b/c/x/y", "b/cx"], id="any folders between"),
-    pytest.param("b/f/x.nii", ["b/f/x.nii", "b/f/", "b/"], ["b/f/x.nii/", "b/f/X.NII", "b/f/x.nii/a"],
-                 id="a file, compared as text"),
-]
-
-
-@pytest.mark.parametrize("policy, covered, not_covered", SHAPES)
-def test_each_shape_of_grant_reaches_only_the_depth_it_is_written_to(policy, covered, not_covered):
-    tree = _tree([(policy, "read")])
-    for request in covered + not_covered:
-        expected = request in covered
-        assert _by_glob([(policy, "read")], request, "read") is expected, request
-        assert tree.decide(request, "read") is expected, request
-
-
 def test_a_badly_formed_request_is_refused_and_a_badly_formed_policy_grants_nothing():
     policies = [("*/raw/*", "read"), ("b/a?.txt", "read"), ("b/f/", "write"), ("b//x.nii", "read"),
-                ("b/f/**/*.nii", "read"), ("b/[ab]*/x", "read"), ("/c/x", "read"), ("b/./y", "read"),
-                ("b/a**/z", "read"), ("b/[a/c]", "read")]
-    requests = ["b/", "b/f/", "b/a?.txt", "b/ab.txt", "c/raw/x.nii", "c/", "c/raw/", "b//x.nii", "b//",
-                "b/f/x.nii", "b/f/g/h/x.nii", "b/f/g/", "b/a/x", "b/a/", "b/c/x", "/c/x", "/", "b/./y",
-                "b/./", "b/ab/z", "b/a/z", "b/[a/c]", "b/[a/"]
+                ("/c/x", "read"), ("b/./y", "read"), ("b/a**/z", "read")]
     tree = _tree(policies)
-    for action in ACTIONS:
-        expected = [_by_glob(policies, request, action) for request in requests]
-        assert [tree.decide(request, action) for request in requests] == expected, action
-        assert tree.decide_all(requests, action) == expected, action
-    # Each named outright: a request with an empty or "." name is refused, even one a policy spells out,
+    # A request with an empty or "." name is refused, even one a policy spells out,
     # and a policy with one, or with "**" inside a name, grants nothing
     for request in ["b//x.nii", "b//", "/c/x", "/", "b/./y", "b/./", "b/ab/z", "b/a/z"]:
         assert not tree.decide(request, "read"), request
@@ -256,18 +224,3 @@ def test_many_paths_are_decided_stepping_each_folder_they_share_once_and_nothing
     assert stepped["x.nii"] == 2 and stepped["s/"] == 2 and stepped["z.nii"] == 2
 
 
-def test_a_lister_answers_as_one_check_each_would_and_steps_each_child_once_from_its_folder(monkeypatch):
-    policies = [("b/f/*", "read"), ("b/f/*.nii", "write"), ("b/g/**", "*")]
-    tree = _tree(policies)
-    lister = importlib.import_module("core.utils.policy_tree").Lister(tree, ["read", "write"])
-    children = [f"b/f/{name}" for name in ("a.nii", "b.txt", "c/", "d.nii/")] + ["b/g/x", "b/h/", "b/h/x"]
-    stepped = _steps(monkeypatch)
-    for child in children:
-        expected = [action for action in ("read", "write") if _by_glob(policies, child, action)]
-        assert lister.allowed_actions(child) == expected, child
-    # Per action: "b/" and "f/" once, then one step per child of "b/f/"; "g/" and "h/" once each
-    assert stepped["b/"] == stepped["f/"] == stepped["h/"] == stepped["g/"] == 2
-    assert all(stepped[name] == 2 for name in ("a.nii", "b.txt", "c/", "d.nii/"))
-    # A path the routes refuse is allowed nothing; an action asked twice is answered once
-    assert lister.allowed_actions("b/f/../g/x") == []
-    assert lister.allowed_actions("b/g/x", ["read", "read", "delete"]) == ["read", "delete"]

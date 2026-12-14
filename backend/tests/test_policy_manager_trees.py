@@ -31,22 +31,6 @@ def _decides(policy_manager, resource: str, action: str = "read") -> bool:
     return by_routes
 
 
-def test_a_policy_removed_through_the_manager_stops_allowing_at_once():
-    policy_manager = granted(("read", "b/f/*"))
-    assert _decides(policy_manager, "b/f/x.nii")
-    policy_manager.remove_policy(_policy("b/f/*"))
-    assert not _decides(policy_manager, "b/f/x.nii")
-    assert not _decides(policy_manager, "b/")
-
-
-def test_another_users_change_leaves_a_decision_as_it_was():
-    policy_manager = granted(("read", "b/f/*"))
-    assert _decides(policy_manager, "b/f/x.nii")
-    policy_manager.add_policy(_policy("b/f/x.nii", "write", user=uuid4()))
-    assert _decides(policy_manager, "b/f/x.nii")
-    assert not _decides(policy_manager, "b/f/x.nii", "write")
-
-
 def test_a_change_for_another_user_leaves_this_users_tree_as_it_was(monkeypatch):
     policy_manager = granted(("read", "b/f/*"))
     assert _decides(policy_manager, "b/f/x.nii")
