@@ -13,7 +13,7 @@ from core.utils.policy_tree import PolicyTree, Walker
 from core.utils.policy_paths import covers, is_safe_request_path
 
 
-class CasbinPolicyManager:
+class PolicyManager:
     """
     PolicyManager:
 
