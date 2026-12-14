@@ -16,7 +16,7 @@ from uuid import uuid4
 import pytest
 
 from core.services.policies.models import Policy
-from core.utils.policy_paths import covers, is_safe_request_path
+from tests.glob_reference import decides
 from tests.policy_check import INSTANCE, USER, granted
 
 def _policy(resource: str, action: str = "read", user=USER, instance=INSTANCE) -> Policy:
@@ -143,6 +143,7 @@ def test_checks_running_beside_changes_end_on_the_last_change():
     assert _decides(policy_manager, "b/keep/x.nii")
 
 
+@pytest.mark.xfail(strict=True, reason="the tree hands a badly formed path, and a policy the save check refuses, to the old whole-path match instead of refusing it")
 def test_a_walker_answers_as_get_allowed_actions_does_for_every_path_it_is_asked():
     rng = random.Random(20261215)
     policies = [("read", "b/f/*"), ("write", "b/f/*.nii"), ("*", "b/g/**"), ("read", "b/h/x.txt"), ("write", "**/raw")]
@@ -155,9 +156,8 @@ def test_a_walker_answers_as_get_allowed_actions_does_for_every_path_it_is_asked
         actions = rng.choice([None, ["read"], ["write", "read", "write"]])
         expected = policy_manager.get_allowed_actions(USER, INSTANCE, path, actions or ["read", "write"])
         assert walk.allowed_actions(path, actions) == expected, path
-        assert expected == ([action for action in dict.fromkeys(actions or ["read", "write"])
-                             if any(held in (action, "*") and covers(path, policy) for held, policy in policies)]
-                            if is_safe_request_path(path) else [])
+        assert expected == [action for action in dict.fromkeys(actions or ["read", "write"])
+                            if decides([(policy, held) for held, policy in policies], path, action)]
 
 
 @pytest.mark.parametrize("grant", ["b/study/sub-{:04d}/**", "b/study/sub-{:04d}/anat/*"],

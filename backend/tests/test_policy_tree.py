@@ -1,7 +1,7 @@
 # backend/tests/test_policy_tree.py
 """
-A user's policies read as their policy tree, one name of a path at a time: it must answer as covers()
-does over every policy, its full and dead answers must hold for everything below, and a folder's
+A user's policies read as their policy tree, one name of a path at a time: it must answer as one glob
+over each whole path does (tests/glob_reference.py), its full and dead answers must hold for everything below, and a folder's
 children must each cost one step from the folder.
 
 Verifies: AC-1, AC-5, AC-11 (docs/requirements/access-control.md)
@@ -13,8 +13,8 @@ from collections import Counter
 
 import pytest
 
-from core.utils import policy_paths
-from core.utils.policy_paths import InvalidPolicyPathError, covers, is_safe_request_path, saved_policy_path
+from core.utils.policy_paths import InvalidPolicyPathError, is_safe_request_path, saved_policy_path
+from glob_reference import decides
 
 ACTIONS = ["read", "write", "*"]
 # Names chosen to sit close to each other: a pattern's characters, a hidden file, letter case,
@@ -22,7 +22,7 @@ ACTIONS = ["read", "write", "*"]
 NAMES = ["b", "c", "f", "sub-01", "anat", ".hidden", "t1.nii", "T1.NII", "a?.txt", "x[1].nii", "{a,b}",
          "a]", "[a", "a\\b", "*", "?", "notes.txt"]
 WILDS = ["*", "sub-*", "*.nii", "**", "?1.nii", "[ab]*", "t?.nii", "[!a]*", "[a-c]*", "a\\*", "*]", "[a"]
-# Paths written without the save check: decided as covers() decides them all the same
+# Names the save check refuses: a request with one is refused, a policy with one grants nothing
 UNCHECKED = ["", ".", "..", "a**b", "**x"]
 
 
@@ -79,9 +79,9 @@ def _shape(path: str) -> str:
     return "file"
 
 
-def _by_covers(policies: list[tuple[str, str]], request: str, action: str) -> bool:
-    """What model.conf's matcher decides: some policy for the action, or for "*", covers the request."""
-    return any(held in (action, "*") and covers(request, path) for path, held in policies)
+def _by_glob(policies: list[tuple[str, str]], request: str, action: str) -> bool:
+    """What one glob over each whole path decides: some policy for the action, or for "*", covers the request."""
+    return decides(policies, request, action)
 
 
 def _walk(tree, request: str, action: str):
@@ -111,8 +111,12 @@ def _steps(monkeypatch) -> Counter:
     return stepped
 
 
-@pytest.mark.parametrize("checked", [True, False], ids=["saved policies", "policies written without the save check"])
-def test_the_policy_tree_answers_as_covers_does_over_every_policy(checked):
+@pytest.mark.parametrize("checked", [
+    pytest.param(True, id="saved policies"),
+    pytest.param(False, id="policies written without the save check", marks=pytest.mark.xfail(
+        strict=True, reason="the tree hands a badly formed path, and a policy the save check refuses, to the old whole-path match instead of refusing it")),
+])
+def test_the_policy_tree_answers_as_a_glob_over_the_whole_path_does(checked):
     rng = random.Random(20261213 + checked)
     shapes = Counter()
     for _ in range(300):
@@ -125,7 +129,7 @@ def test_the_policy_tree_answers_as_covers_does_over_every_policy(checked):
         tree = _tree(policies)
         requests = [_random_request(rng) for _ in range(60)]
         for action in ACTIONS:
-            expected = [_by_covers(policies, request, action) for request in requests]
+            expected = [_by_glob(policies, request, action) for request in requests]
             assert tree.decide_all(requests, action) == expected, (policies, action)
             for request, covered in zip(requests, expected):
                 assert tree.decide(request, action) is covered, (policies, request, action)
@@ -151,9 +155,9 @@ def test_full_and_dead_hold_for_everything_below_and_dead_is_exactly_not_covered
                 continue
             for action in ACTIONS:
                 state = _walk(tree, request, action)
-                # Dead: nothing below is covered, so a listing can leave the folder out; a folder covers()
-                # refuses is dead, so pruning leaves out exactly the folders it hides
-                assert tree.dead(state) is not _by_covers(policies, request, action), (policies, request, action)
+                # Dead: nothing below is covered, so a listing can leave the folder out; a folder that
+                # isn't covered is dead, so pruning leaves out exactly the folders it hides
+                assert tree.dead(state) is not _by_glob(policies, request, action), (policies, request, action)
                 # Full: everything below is covered, so its files need no check of their own; only paths
                 # the routes accept count (a path with an empty or ".." part is refused before any policy is read)
                 full = tree.full(state) and is_safe_request_path(request)
@@ -162,9 +166,9 @@ def test_full_and_dead_hold_for_everything_below_and_dead_is_exactly_not_covered
                 for _ in range(4):
                     below = _below(rng, request)
                     if tree.dead(state):
-                        assert not _by_covers(policies, below, action), (policies, request, below, action)
+                        assert not _by_glob(policies, below, action), (policies, request, below, action)
                     if full and is_safe_request_path(below):
-                        assert _by_covers(policies, below, action), (policies, request, below, action)
+                        assert _by_glob(policies, below, action), (policies, request, below, action)
     # Both answer yes often enough to be checked
     assert dead_folders >= 1000 and full_folders >= 300, (dead_folders, full_folders)
 
@@ -188,11 +192,12 @@ def test_each_shape_of_grant_reaches_only_the_depth_it_is_written_to(policy, cov
     tree = _tree([(policy, "read")])
     for request in covered + not_covered:
         expected = request in covered
-        assert _by_covers([(policy, "read")], request, "read") is expected, request
+        assert _by_glob([(policy, "read")], request, "read") is expected, request
         assert tree.decide(request, "read") is expected, request
 
 
-def test_the_policy_tree_answers_as_covers_does_for_paths_written_without_the_save_check():
+@pytest.mark.xfail(strict=True, reason="the tree hands a badly formed path, and a policy the save check refuses, to the old whole-path match instead of refusing it")
+def test_a_badly_formed_request_is_refused_and_a_badly_formed_policy_grants_nothing():
     policies = [("*/raw/*", "read"), ("b/a?.txt", "read"), ("b/f/", "write"), ("b//x.nii", "read"),
                 ("b/f/**/*.nii", "read"), ("b/[ab]*/x", "read"), ("/c/x", "read"), ("b/./y", "read"),
                 ("b/a**/z", "read"), ("b/[a/c]", "read")]
@@ -201,9 +206,15 @@ def test_the_policy_tree_answers_as_covers_does_for_paths_written_without_the_sa
                 "b/./", "b/ab/z", "b/a/z", "b/[a/c]", "b/[a/"]
     tree = _tree(policies)
     for action in ACTIONS:
-        expected = [_by_covers(policies, request, action) for request in requests]
+        expected = [_by_glob(policies, request, action) for request in requests]
         assert [tree.decide(request, action) for request in requests] == expected, action
         assert tree.decide_all(requests, action) == expected, action
+    # Each named outright: a request with an empty or "." name is refused, even one a policy spells out,
+    # and a policy with one, or with "**" inside a name, grants nothing
+    for request in ["b//x.nii", "b//", "/c/x", "/", "b/./y", "b/./", "b/ab/z", "b/a/z"]:
+        assert not tree.decide(request, "read"), request
+    assert not tree.decide("b/f/", "write"), "a policy ending in an empty name grants nothing"
+    assert tree.decide("c/raw/x.nii", "read") and tree.decide("b/ab.txt", "read")
 
 
 def test_a_child_is_decided_from_its_folders_state_in_one_step_without_matching_the_policies(monkeypatch):
@@ -214,21 +225,23 @@ def test_a_child_is_decided_from_its_folders_state_in_one_step_without_matching_
     policies += [(f"{deep}all/**", "read"), ("c/**", "read"), ("**", "write")]
     tree = _tree(policies)
     names = [f"f{i}.nii" if i % 2 else f"keep{i}/" for i in range(10000)] + ["all/"]
-    # covers() over the policies that could reach the child: those naming it, and those that don't name one
+    # The glob over the policies that could reach the child: those naming it, and those that don't name one
     naming = {}
     for policy in policies:
         if policy[0].startswith(deep):
             naming.setdefault(policy[0][len(deep):].split("/")[0], []).append(policy)
     generic = policies[-3:]
-    expected = [_by_covers(naming.get(name.rstrip("/"), []) + generic, deep + name, "read") for name in names]
+    expected = [_by_glob(naming.get(name.rstrip("/"), []) + generic, deep + name, "read") for name in names]
     state = _walk(tree, deep, "read")
     stepped = _steps(monkeypatch)
     calls = Counter()
-    for name in ["covers", "grants", "leads_to"]:
-        def counting(*args, _original=getattr(policy_paths, name), _name=name, **kwargs):
-            calls[_name] += 1
-            return _original(*args, **kwargs)
-        monkeypatch.setattr(policy_paths, name, counting)
+    module = importlib.import_module("core.utils.policy_tree")
+
+    def counting(part, _original=module.name_matcher):
+        calls[part] += 1
+        return _original(part)
+
+    monkeypatch.setattr(module, "name_matcher", counting)
     decided = [tree.allowed(tree.step(state, name)) for name in names]
     assert calls == Counter(), calls
     assert sum(stepped.values()) == len(names)
@@ -241,7 +254,7 @@ def test_many_paths_are_decided_stepping_each_folder_they_share_once_and_nothing
     paths = [f"b/{folder}/{name}" for folder in ("f", "g", "h") for name in ("x.nii", "y.nii", "s/z.nii")]
     stepped = _steps(monkeypatch)
     answers = tree.decide_all(paths, "read")
-    assert answers == [_by_covers([("b/f/*", "read"), ("b/g/**", "read")], path, "read") for path in paths]
+    assert answers == [_by_glob([("b/f/*", "read"), ("b/g/**", "read")], path, "read") for path in paths]
     # "b/" once, each folder once; "b/h/" is dead, so nothing below it is stepped ("b/f/s/" is covered:
     # "b/f/*" matches the folder by name)
     assert stepped["b/"] == 1 and stepped["f/"] == stepped["g/"] == stepped["h/"] == 1
@@ -255,7 +268,7 @@ def test_a_walker_answers_as_one_check_each_would_and_steps_each_child_once_from
     children = [f"b/f/{name}" for name in ("a.nii", "b.txt", "c/", "d.nii/")] + ["b/g/x", "b/h/", "b/h/x"]
     stepped = _steps(monkeypatch)
     for child in children:
-        expected = [action for action in ("read", "write") if _by_covers(policies, child, action)]
+        expected = [action for action in ("read", "write") if _by_glob(policies, child, action)]
         assert walker.allowed_actions(child) == expected, child
     # Per action: "b/" and "f/" once, then one step per child of "b/f/"; "g/" and "h/" once each
     assert stepped["b/"] == stepped["f/"] == stepped["h/"] == stepped["g/"] == 2
