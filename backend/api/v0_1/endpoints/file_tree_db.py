@@ -104,7 +104,7 @@ async def dashboard_db(
     access_types = [access]
     assets: list[dict] = []
     # Each folder and file is decided from the folder it is in, one step each (AC-11)
-    walk = policy_manager.walker(user_uuid, UUID(instance_uuid), access_types)
+    lister = policy_manager.lister(user_uuid, UUID(instance_uuid), access_types)
 
     # Query root folders for all applicable buckets
     roots = list((await session.execute(
@@ -120,7 +120,7 @@ async def dashboard_db(
         root_res = resource_for_folder(root.bucket, root.full_path)
         
         # Determine user's base permissions for this root/bucket
-        root_allowed_access = walk.allowed_actions(root_res, access_types)
+        root_allowed_access = lister.allowed_actions(root_res, access_types)
         
         # Skip processing if user has no access to the root
         if not root_allowed_access:
@@ -177,7 +177,7 @@ async def dashboard_db(
                 continue
 
             res = resource_for_folder(f.bucket, f.full_path)
-            allowed_actions_for_folder = walk.allowed_actions(res, valid_accesses)
+            allowed_actions_for_folder = lister.allowed_actions(res, valid_accesses)
             
             for access_key in allowed_actions_for_folder:
                 # Add this folder to list of allowed folders
@@ -209,7 +209,7 @@ async def dashboard_db(
                 continue
 
             res = resource_for_key(file.bucket, file.key)
-            allowed_actions_for_file = walk.allowed_actions(res, valid_accesses)
+            allowed_actions_for_file = lister.allowed_actions(res, valid_accesses)
             
             for access_key in allowed_actions_for_file:
                 # Add this file to results
@@ -250,7 +250,7 @@ async def dashboard_children_db(
     access_types = [access]
     assets: list[dict] = []
     # Each child is decided from its folder, one step each (AC-11)
-    walk = policy_manager.walker(user_uuid, instance_uuid_obj, access_types)
+    lister = policy_manager.lister(user_uuid, instance_uuid_obj, access_types)
 
     # If parent_id is none return roots
     if parent_id is None:
@@ -266,7 +266,7 @@ async def dashboard_children_db(
 
         for root in roots:
             root_res = resource_for_folder(root.bucket, root.full_path)
-            root_allowed_access = walk.allowed_actions(root_res, access_types)
+            root_allowed_access = lister.allowed_actions(root_res, access_types)
             if not root_allowed_access:
                 continue
 
@@ -290,7 +290,7 @@ async def dashboard_children_db(
     if parent is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Folder not found")
 
-    parent_allowed_access = walk.allowed_actions(resource_for_folder(parent.bucket, parent.full_path), access_types)
+    parent_allowed_access = lister.allowed_actions(resource_for_folder(parent.bucket, parent.full_path), access_types)
     if not parent_allowed_access:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
 
@@ -316,7 +316,7 @@ async def dashboard_children_db(
 
     # Check permissions through casbin
     for folder in folders:
-        folder_allowed_access = walk.allowed_actions(resource_for_folder(folder.bucket, folder.full_path), access_types)
+        folder_allowed_access = lister.allowed_actions(resource_for_folder(folder.bucket, folder.full_path), access_types)
         if folder_allowed_access:
             assets.append(folder_node(
                 folder,
@@ -325,7 +325,7 @@ async def dashboard_children_db(
             ))
 
     for file in files:
-        file_allowed_access = walk.allowed_actions(resource_for_key(file.bucket, file.key), access_types)
+        file_allowed_access = lister.allowed_actions(resource_for_key(file.bucket, file.key), access_types)
         if file_allowed_access:
             assets.append({
                 "id": f"file-{file.id}",

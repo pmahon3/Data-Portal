@@ -13,8 +13,8 @@ requests is checked against the routes' code.
 
 Each request asks the policy manager in one of three ways. A route that opens one thing asks
 `validate_policy` once. A route that touches many files asks `validate_resources` once with all their
-paths, so the user's tree is found once and each folder is read once. The file tree asks `walker` once
-per request, then asks the walker about each folder and file it shows. All three come to the same
+paths, so the user's tree is found once and each folder is read once. The file tree asks `lister` once
+per request, then asks the lister about each folder and file it shows. All three come to the same
 decision: [Deciding a request](#deciding-a-request).
 
 ```mermaid
@@ -42,12 +42,12 @@ flowchart LR
     end
     r_validate_policy["POST /api/policies/validate"]
 
-    m_walker(["walker<br/>one user and instance, then path after path"])
+    m_lister(["lister<br/>one user and instance, then path after path"])
     m_validate_policy(["validate_policy<br/>one path, one action"])
     m_validate_resources(["validate_resources<br/>many paths, one action, one tree"])
 
-    r_dashboard_db -->|"once; then each root, folder and file whose folder passed"| m_walker
-    r_dashboard_children_db -->|"once; then each root, or the folder and each child"| m_walker
+    r_dashboard_db -->|"once; then each root, folder and file whose folder passed"| m_lister
+    r_dashboard_children_db -->|"once; then each root, or the folder and each child"| m_lister
     r_get_root --> m_validate_policy
     r_create_folder --> m_validate_policy
     r_ensure_folder_path --> m_validate_policy
@@ -142,7 +142,7 @@ sequenceDiagram
 
 ## Listing a folder: the file tree
 
-The file tree (`file_tree_db.py`) asks for one walker per request. The walker keeps the state each
+The file tree (`file_tree_db.py`) asks for one lister per request. The lister keeps the state each
 folder reached, so a folder or file is decided in one step from the folder it is in: a listing of
 *n* children costs *n* steps, however deep the folder is.
 
@@ -155,13 +155,13 @@ sequenceDiagram
     participant PT as PolicyTree
     participant PP as policy_paths
 
-    E->>PM: walker(user, instance, the tab's actions), once per request
+    E->>PM: lister(user, instance, the tab's actions), once per request
     PM->>PM: _tree(user, instance), as in deciding a request
     opt policies changed, or no tree yet
         PM->>CE: get_policy()
         PM->>PT: PolicyTree(the user's policies)
     end
-    PM->>PT: Walker(tree, actions)
+    PM->>PT: Lister(tree, actions)
     loop each root, folder and file shown, folders before what's in them
         E->>PT: allowed_actions(path, actions)
         PT->>PP: is_safe_request_path(path)

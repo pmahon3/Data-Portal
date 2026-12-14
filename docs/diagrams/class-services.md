@@ -210,7 +210,7 @@ classDiagram
         +remove_user_policy_store(user_uuid) bool
         +validate_policy(policy) bool
         +validate_resources(user_uuid, instance_uuid, resources, action) list~bool~
-        +walker(user_uuid, instance_uuid, actions) Walker
+        +lister(user_uuid, instance_uuid, actions) Lister
         +create_agreement(agreement) bool
         +remove_agreement(agreement) bool
     }
@@ -244,7 +244,7 @@ classDiagram
         +decide_all(paths, action) list~bool~
     }
 
-    class Walker {
+    class Lister {
         +allowed_actions(resource, actions) list~str~
     }
 
@@ -254,8 +254,8 @@ classDiagram
 
     PolicyManager o-- Enforcer : loads and saves policies with
     PolicyManager o-- PolicyTree : decides with, one per user and instance
-    PolicyManager ..> Walker : makes, one per file tree request
-    Walker o-- PolicyTree : steps through
+    PolicyManager ..> Lister : makes, one per file tree request
+    Lister o-- PolicyTree : steps through
     Enforcer o-- MongoAdapter : persists through
     PolicyManager ..> Policy : manages
     Agreement *-- Policy : contains

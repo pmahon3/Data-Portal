@@ -59,8 +59,8 @@ flowchart TD
 
 The asset tree on an endpoint card (`useEndpointAssetTree.js`) reads folders and files from
 PostgreSQL (`file_tree_db.py`), not from storage, and asks the policy manager about each one it
-would show, through one walker per request. Browsing loads the roots, then a folder's children when
-it's opened; searching loads the whole tree once. The walker decides each child in one step from its
+would show, through one lister per request. Browsing loads the roots, then a folder's children when
+it's opened; searching loads the whole tree once. The lister decides each child in one step from its
 folder, from the user's policy tree: see
 [Access Check Sequences](./sequence-access-check.md).
 
@@ -71,40 +71,40 @@ sequenceDiagram
     participant Backend as file_tree_db
     participant DB as PostgreSQL
     participant PolicyManager
-    participant Walker
+    participant Lister
 
     User->>Frontend: Open an endpoint's read, write or delete tab
     Frontend->>Backend: GET /api/tree/dashboard/{instance}/children?access={access}<br/>Bearer {token}
-    Backend->>PolicyManager: walker(user, instance, [access])
+    Backend->>PolicyManager: lister(user, instance, [access])
     Backend->>DB: the root folders of the endpoint's buckets
     loop each root
-        Backend->>Walker: allowed_actions(root)
+        Backend->>Lister: allowed_actions(root)
     end
     Backend->>Frontend: 200 OK {access, parent_id: null, assets: the roots the user may use}
 
     User->>Frontend: Open a folder
     Frontend->>Backend: GET /api/tree/dashboard/{instance}/children?access={access}&parent_id={id}
-    Backend->>PolicyManager: walker(user, instance, [access])
+    Backend->>PolicyManager: lister(user, instance, [access])
     Backend->>DB: the folder
     alt no such folder
         Backend->>Frontend: 404 Not Found
     end
-    Backend->>Walker: allowed_actions(folder)
+    Backend->>Lister: allowed_actions(folder)
     alt not allowed
         Backend->>Frontend: 403 Forbidden
     end
     Backend->>DB: the folder's child folders, then its files
     loop each child folder and file
-        Backend->>Walker: allowed_actions(child): one step from the folder
+        Backend->>Lister: allowed_actions(child): one step from the folder
     end
     Backend->>Frontend: 200 OK {access, parent_id, assets: only the children allowed}
 
     User->>Frontend: Search the tree
     Frontend->>Backend: GET /api/tree/dashboard/{instance}?access={access}
-    Backend->>PolicyManager: walker(user, instance, [access])
+    Backend->>PolicyManager: lister(user, instance, [access])
     Backend->>DB: the root folders, then every folder and file in each root's bucket
     loop each root, then each folder and file whose folder was allowed
-        Backend->>Walker: allowed_actions(path)
+        Backend->>Lister: allowed_actions(path)
     end
     Backend->>Frontend: 200 OK {access, assets: the whole allowed tree}
     Frontend->>User: Filter the tree locally

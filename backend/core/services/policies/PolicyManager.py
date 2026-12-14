@@ -9,7 +9,7 @@ import casbin.util
 
 from core.db import get_mongo_database
 from core.services.policies.models import Policy, Agreement
-from core.utils.policy_tree import PolicyTree, Walker
+from core.utils.policy_tree import PolicyTree, Lister
 from core.utils.policy_paths import is_safe_request_path
 
 
@@ -303,16 +303,16 @@ class PolicyManager:
                 self._trees[key] = tree
             return tree
 
-    def walker(self, user_uuid: UUID | str, instance_uuid: UUID | str, actions: list[str] | None = None) -> Walker:
+    def lister(self, user_uuid: UUID | str, instance_uuid: UUID | str, actions: list[str] | None = None) -> Lister:
         """
         Return the actions allowed on each path, for one user and storage instance, path after path: each
         folder's state is kept, so a path in a folder decided before costs one step (the file tree's
         listings). It answers from the policies as they are when it's made.
 
-        Example: walker(user, instance, ["read"]).allowed_actions("b/f/x.nii") -> ["read"] with "b/f/*" held
+        Example: lister(user, instance, ["read"]).allowed_actions("b/f/x.nii") -> ["read"] with "b/f/*" held
         """
         tree = self._tree(str(UUID(str(user_uuid))), str(UUID(str(instance_uuid))))
-        return Walker(tree, self._actions if actions is None else actions)
+        return Lister(tree, self._actions if actions is None else actions)
 
     def create_agreement(self, agreement: Agreement) -> bool:
         """

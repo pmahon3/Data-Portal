@@ -12,7 +12,7 @@ few places and a step is a few lookups; other patterns can hold more places, eac
 Three answers are read off a state: allowed (the path read so far is covered: a file granted, or a
 folder granted or on the way to something granted), full (every path below is granted) and dead
 (nothing at or below is). Many paths are decided by stepping the folders they share once
-(decide_all), and a listing steps each child from its folder's state (Walker).
+(traverse, behind decide_all), and a listing steps each child from its folder's state (Lister).
 
 A request with an empty, "." or ".." name is badly formed and refused: nothing covers it. A stored
 policy the save check would refuse (such a name, or "**" inside a name) grants nothing.
@@ -23,7 +23,7 @@ Requirements: AC-1, AC-5, AC-11 (docs/requirements/access-control.md).
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from functools import lru_cache
 from itertools import accumulate
 from typing import NamedTuple
@@ -285,39 +285,57 @@ class PolicyTree:
 
         Example: (["b/f/a.nii", "b/g/a.nii"], "read") with only "b/f/*" held -> [True, False]
         """
-        machine = self.machine(action)
         answers = [False] * len(paths)
-        # The paths as a trie of their parts; None lists the paths that end at a place
-        top: dict = {}
-        for index, path in enumerate(paths):
-            place = top
-            for part in parts_of(path):
-                place = place.setdefault(part, {})
-            place.setdefault(None, []).append(index)
-        waiting = [(machine.start, top)]
-        while waiting:
-            state, place = waiting.pop()
-            for part, below in place.items():
-                if part is None:
-                    continue
-                reached = machine.step(state, part)
-                covered = machine.allowed(reached)
-                if covered:
-                    for index in below.get(None, ()):
-                        answers[index] = True
-                # A folder that isn't covered is dead: nothing below it is
-                if covered and len(below) > (None in below):
-                    waiting.append((reached, below))
+        for index in traverse(self.machine(action), request_trie(paths)):
+            answers[index] = True
         return answers
 
 
-class Walker:
+def request_trie(paths: Iterable[str]) -> dict:
+    """
+    Return the paths as a trie of their parts, each part a key; the key None lists the indexes of the
+    paths that end at a place.
+
+    Example: ["b/f/x", "b/g/"] -> {"b/": {"f/": {"x": {None: [0]}}, "g/": {None: [1]}}}
+    """
+    top: dict = {}
+    for index, path in enumerate(paths):
+        place = top
+        for part in parts_of(path):
+            place = place.setdefault(part, {})
+        place.setdefault(None, []).append(index)
+    return top
+
+
+def traverse(machine: Machine, requests: dict) -> Iterator[int]:
+    """
+    Yield the index of each path in a request trie that is covered, stepping each part once from the
+    state of the folder above it and nothing below a folder that is dead.
+
+    Example: traverse(machine, request_trie(["b/f/a.nii", "b/g/a.nii"])) yields 0 with only "b/f/*" held
+    """
+    waiting = [(machine.start, requests)]
+    while waiting:
+        state, place = waiting.pop()
+        for part, below in place.items():
+            if part is None:
+                continue
+            reached = machine.step(state, part)
+            # A folder that isn't covered is dead: nothing below it is
+            if not machine.allowed(reached):
+                continue
+            yield from below.get(None, ())
+            if len(below) > (None in below):
+                waiting.append((reached, below))
+
+
+class Lister:
     """
     Answer which actions are allowed on path after path, keeping each folder's state per action: a path
     whose folder was decided before costs one step, as a listing's children do; any other is walked
     from the top once.
 
-    Example: Walker(tree, ["read"]).allowed_actions("b/f/x.nii") -> ["read"] with "b/f/*" held for read
+    Example: Lister(tree, ["read"]).allowed_actions("b/f/x.nii") -> ["read"] with "b/f/*" held for read
     """
 
     def __init__(self, tree: PolicyTree, actions: Iterable[str]):
@@ -327,7 +345,7 @@ class Walker:
         self._folders: dict[str, dict[str, State]] = {}
 
     def allowed_actions(self, resource: str, actions: Iterable[str] | None = None) -> list[str]:
-        """Return the actions the user may take on the resource, from ``actions`` or the walker's own."""
+        """Return the actions the user may take on the resource, from ``actions`` or the lister's own."""
         if not is_safe_request_path(resource):
             return []
         allowed: list[str] = []

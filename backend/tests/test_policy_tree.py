@@ -256,18 +256,18 @@ def test_many_paths_are_decided_stepping_each_folder_they_share_once_and_nothing
     assert stepped["x.nii"] == 2 and stepped["s/"] == 2 and stepped["z.nii"] == 2
 
 
-def test_a_walker_answers_as_one_check_each_would_and_steps_each_child_once_from_its_folder(monkeypatch):
+def test_a_lister_answers_as_one_check_each_would_and_steps_each_child_once_from_its_folder(monkeypatch):
     policies = [("b/f/*", "read"), ("b/f/*.nii", "write"), ("b/g/**", "*")]
     tree = _tree(policies)
-    walker = importlib.import_module("core.utils.policy_tree").Walker(tree, ["read", "write"])
+    lister = importlib.import_module("core.utils.policy_tree").Lister(tree, ["read", "write"])
     children = [f"b/f/{name}" for name in ("a.nii", "b.txt", "c/", "d.nii/")] + ["b/g/x", "b/h/", "b/h/x"]
     stepped = _steps(monkeypatch)
     for child in children:
         expected = [action for action in ("read", "write") if _by_glob(policies, child, action)]
-        assert walker.allowed_actions(child) == expected, child
+        assert lister.allowed_actions(child) == expected, child
     # Per action: "b/" and "f/" once, then one step per child of "b/f/"; "g/" and "h/" once each
     assert stepped["b/"] == stepped["f/"] == stepped["h/"] == stepped["g/"] == 2
     assert all(stepped[name] == 2 for name in ("a.nii", "b.txt", "c/", "d.nii/"))
     # A path the routes refuse is allowed nothing; an action asked twice is answered once
-    assert walker.allowed_actions("b/f/../g/x") == []
-    assert walker.allowed_actions("b/g/x", ["read", "read", "delete"]) == ["read", "delete"]
+    assert lister.allowed_actions("b/f/../g/x") == []
+    assert lister.allowed_actions("b/g/x", ["read", "read", "delete"]) == ["read", "delete"]

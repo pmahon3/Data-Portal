@@ -12,7 +12,7 @@ granted. A path the create-policy endpoint refuses can't exist, so it grants not
 
 Each table is (policies, request, expected), one per kind of policy or request; the ids say what each
 row checks. Each request is decided by the storage routes' check (validate_policy) and by the file
-tree's (walker), which must agree (allowed() in policy_check.py).
+tree's (lister), which must agree (allowed() in policy_check.py).
 
 Verifies: AC-5, AC-6 (patterns), AC-1 (only the folders leading to a grant can be browsed), AC-3 (actions)
 """
