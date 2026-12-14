@@ -5,6 +5,31 @@ The policy manager decides each request from the user's policy tree on that stor
 `backend/tests/test_access_check_diagram.py` runs each flow below and fails if the diagram and the
 code's calls disagree.
 
+## What a policy tree looks like
+
+A user's policies for one action (and their policies for every action, `*`) make one tree, one level
+per name in the path. A branch is a name spelled out, a pattern such as `sub-*`, or `**` (any depth);
+a ✔ marks where a policy ends. For a user holding `b/study/sub-01/**`, `b/study/sub-*/anat/*.nii`
+and `b/notes.txt` to read:
+
+```mermaid
+%% check: tree-shape
+flowchart TD
+    root(( )) -->|name| b[b]
+    b -->|name| study[study]
+    b -->|name| notes["notes.txt ✔"]
+    study -->|name| s01[sub-01]
+    study -->|pattern| sstar["sub-*"]
+    s01 -->|"**"| deep["** ✔"]
+    sstar -->|name| anat[anat]
+    anat -->|pattern| nii["*.nii ✔"]
+```
+
+Reading `b/study/sub-01/anat/t1.nii`: after `b/study/` one branch is in play, `study`; after `sub-01/`
+two are, `sub-01` and `sub-*`, since the pattern matches the name too. `sub-01` goes on to `**`, a folder
+held whole, so the answer is yes without reading the rest. Reading `b/other/` leaves nothing in play: no,
+for it and everything below it.
+
 ## Deciding a request
 
 A path is read one name at a time from the top of the tree. It stops at no once nothing can match, and

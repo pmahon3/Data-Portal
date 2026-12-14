@@ -232,3 +232,41 @@ def test_the_lifecycle_diagram_shows_when_a_users_tree_is_built_kept_and_dropped
     # A restart is a new manager: nothing kept
     seen.add(("Built", "[*]"))
     assert seen == shown
+
+
+def test_the_example_tree_is_the_tree_its_policies_make_and_reads_as_the_page_says():
+    blocks = _blocks((DIAGRAMS / "sequence-access-check.md").read_text())
+    (block,) = [block for block in blocks if block.startswith("%% check: tree-shape\n")]
+    labels = {node: label.strip('"') for node, label in re.findall(r"(\w+)\[([^\]]+)\]", block)}
+    labels["root"] = ""
+    shown = set()
+    for parent, kind, child in re.findall(r"^\s*(\w+)(?:\(\([^)]*\)\)|\[[^\]]*\])?\s*-->\|\"?([^|\"]+)\"?\|\s*(\w+)", block, re.M):
+        part, _, mark = labels[child].partition(" ")
+        shown.add((labels[parent].split(" ")[0], kind, part, mark == "✔"))
+
+    tree_module = importlib.import_module("core.utils.policy_tree")
+    tree = tree_module.PolicyTree([("b/study/sub-01/**", "read"), ("b/study/sub-*/anat/*.nii", "read"),
+                                   ("b/notes.txt", "read")])
+    made = set()
+
+    def walk(node, name):
+        branches = [("name", part, child) for part, child in node.names.items()]
+        branches += [("pattern", part, child) for part, child in node.patterns.items()]
+        if node.any_depth is not None:
+            branches.append(("**", "**", node.any_depth))
+        for kind, part, child in branches:
+            made.add((name, kind, part, child.ends or child.ends_as_text))
+            walk(child, part)
+
+    walk(tree.machine("read").root, "")
+    assert made == shown
+
+    def read(path):
+        state = tree.start("read")
+        for part in tree_module.parts_of(path):
+            state = tree.step(state, part)
+        return state
+
+    assert len(read("b/study/").at) == 1 and len(read("b/study/sub-01/").at) >= 2
+    assert tree.full(read("b/study/sub-01/")) and tree.decide("b/study/sub-01/anat/t1.nii", "read")
+    assert tree.dead(read("b/other/"))
