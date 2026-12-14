@@ -123,6 +123,9 @@ graph TB
 
     subgraph "Policy Manager"
         PolicyMgr[Policy Manager]
+    end
+
+    subgraph "External Services"
         PolicyStore[(MongoDB<br/>Policy Store)]
     end
 
