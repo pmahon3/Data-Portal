@@ -39,6 +39,27 @@ sequenceDiagram
 **Scale:** a decision costs one step per name in the path, however many policies are stored; a listing
 costs one step per child. `backend/tests/test_policy_manager_trees.py` times the AC-11 targets.
 
+## When a user's tree exists
+
+Trees are built on demand, not at startup or when a policy is saved. At the first check after startup,
+the policy manager groups Casbin's copy of the policies by user and instance; a user's tree is built
+from their group at their first check, kept for their later checks, and dropped when one of their
+policies changes.
+
+```mermaid
+%% check: tree-lifecycle
+stateDiagram-v2
+    [*] --> NoTree: app starts
+    NoTree --> Built: the user's first check
+    Built --> Built: another check reuses it
+    Built --> NoTree: one of the user's policies changes
+    Built --> [*]: app restarts
+```
+
+Memory follows who has checked something since the last restart: about 1 KB per policy of each such
+user, on top of Casbin's copy (about 0.4 KB per policy), measured with 10,000 policies. Nothing drops a
+tree for being idle, so the most it can reach is a tree for every user.
+
 ## Changing a policy
 
 ```mermaid

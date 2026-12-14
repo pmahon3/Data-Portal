@@ -112,13 +112,12 @@ graph LR
 ## Policy Management Architecture
 
 Casbin loads and saves the policies; the policy manager decides each access from the policy tree of the
-user's policies, dropped when the manager changes one of that user's policies. Sequence: [Access Check Sequences](./sequence-access-check.md).
+user's policies, built at the user's first check and dropped when the manager changes one of their policies. Sequence: [Access Check Sequences](./sequence-access-check.md).
 
 ```mermaid
 graph TB
     subgraph "Policy Layer"
         CasbinEnforcer[Enforcer<br/>Casbin, holding the policies]
-        ModelConf[model.conf<br/>policy fields]
         PolicyTree[PolicyTree<br/>per user and instance]
     end
 
@@ -133,11 +132,10 @@ graph TB
         RevokeAccess[Revoke Access]
     end
 
-    ModelConf --> CasbinEnforcer
     PolicyMgr --> CasbinEnforcer
     CasbinEnforcer --> PolicyStore
     PolicyMgr --> PolicyTree
-    CasbinEnforcer -.->|policies, when the count moves| PolicyTree
+    CasbinEnforcer -.->|a user's policies, at their first check after a change| PolicyTree
 
     CheckAccess --> PolicyTree
     GrantAccess --> PolicyMgr

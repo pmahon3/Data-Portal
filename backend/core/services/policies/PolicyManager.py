@@ -225,7 +225,7 @@ class PolicyManager:
 
         if not is_safe_request_path(resource):
             return False
-        # What model.conf's matcher decides, from the policy tree instead of every stored policy (AC-11)
+        # Decided from the user's policy tree, not every stored policy (AC-11)
         return self._tree(user_uuid, instance_uuid).decide(resource, action)
 
     def _stored(self) -> list[list[str]]:

@@ -201,3 +201,34 @@ def test_the_diagrams_name_only_methods_the_policy_manager_has():
                         if function[0].isupper():
                             continue
                         assert hasattr(PolicyManager, function), f"{page.name}: {function}"
+
+
+def test_the_lifecycle_diagram_shows_when_a_users_tree_is_built_kept_and_dropped():
+    blocks = _blocks((DIAGRAMS / "sequence-access-check.md").read_text())
+    (block,) = [block for block in blocks if block.startswith("%% check: tree-lifecycle\n")]
+    shown = set(re.findall(r"^\s*(\S+)\s*-->\s*(\S+)\s*:", block, re.M))
+    key = (str(USER), str(INSTANCE))
+
+    def check():
+        policy_manager.validate_policy(Policy(user_uuid=USER, instance_uuid=INSTANCE, resource="b/f/x", action="read"))
+
+    def state():
+        return "Built" if key in policy_manager._trees else "NoTree"
+
+    # App starts: no tree
+    policy_manager = granted(("read", "b/f/*"))
+    seen = {("[*]", state())}
+    # The first check builds it; another reuses the same one
+    before = state()
+    check()
+    seen.add((before, state()))
+    tree = policy_manager._trees[key]
+    check()
+    assert policy_manager._trees[key] is tree
+    seen.add((state(), state()))
+    # A change to the user's policies drops it
+    policy_manager.add_policy(Policy(user_uuid=USER, instance_uuid=INSTANCE, resource="b/g/*", action="read"))
+    seen.add(("Built", state()))
+    # A restart is a new manager: nothing kept
+    seen.add(("Built", "[*]"))
+    assert seen == shown

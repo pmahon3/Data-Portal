@@ -198,7 +198,8 @@ classDiagram
     class PolicyManager {
         -enforcer: Enforcer
         -_actions: list
-        -_trees: per user and instance
+        -_grouped: the policies by user and instance
+        -_trees: per user and instance, built at the first check
         +actions : list
         +get_user_policies(user_uuid) list~Policy~
         +get_instance_policies(instance_uuid) list~Policy~
