@@ -180,6 +180,24 @@ def test_a_badly_formed_request_is_refused_and_a_badly_formed_policy_grants_noth
     assert tree.decide("c/raw/x.nii", "read") and tree.decide("b/ab.txt", "read")
 
 
+@pytest.mark.xfail(strict=True, reason="Below a folder held whole, every nested grant stays in play: a step "
+                                       "costs more the deeper the grants nest")
+def test_a_step_below_a_folder_held_whole_looks_at_no_policy_however_many_are_nested_in_it():
+    # A step costs the places in play. Below "b/**" everything is granted already, so the grants
+    # nested in it ("b/n/**", "b/n/n/**", ...) add nothing and must not add places (AC-11)
+    nested = [("b/" + "n/" * depth + "**", "read") for depth in range(50)]
+    nested += [("b/" + "n/" * depth + "*", "read") for depth in range(50)]
+    tree = _tree(nested + [("c/x.nii", "read")])
+    state, in_play = tree.start("read"), []
+    for part in ["b/"] + ["n/"] * 50 + ["t1.nii"]:
+        state = tree.step(state, part)
+        in_play.append(len(state.at) + len(state.within))
+        assert tree.allowed(state)
+    assert max(in_play) <= 3, in_play
+    # A badly formed name below it is still refused
+    assert not tree.decide("b/n//x.nii", "read") and not tree.decide("b/n/../c/x.nii", "read")
+
+
 def test_a_child_is_decided_from_its_folders_state_in_one_step_without_matching_the_policies(monkeypatch):
     # A listing steps each child from its folder's state: deciding one costs lookups, not a walk back up
     # the folders above it or a match against the held policies (AC-11)
