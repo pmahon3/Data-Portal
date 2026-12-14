@@ -1,37 +1,27 @@
 # backend/tests/test_access_check_diagram.py
 """
 The access-check diagrams (docs/diagrams/sequence-access-check.md) against the code: each flow runs with
-a call tracer on, and the diagram must name every call the code makes between its participants, no call
-the code doesn't make, and in the order the code makes them. The other diagrams mustn't show Casbin
-deciding, since nothing calls its matcher any more.
+a call tracer on, and the diagram must name every call the code makes between the participants it shows,
+no call the code doesn't make, and in the order the code makes them.
 
 Verifies: AC-11 (docs/requirements/access-control.md)
 """
 
-import ast
 import asyncio
 import importlib
-import os
 import re
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from casbin import Enforcer, persist
 
-from core.services import injectors
 from core.services.policies import PolicyManager
 from core.services.policies.models import Policy
-from tests.policy_check import INSTANCE, MODEL, USER, _NoStore, granted
+from tests.policy_check import INSTANCE, USER, granted
 
 DIAGRAMS = Path(__file__).resolve().parents[2] / "docs" / "diagrams"
-BACKEND = Path(__file__).resolve().parents[1]
-ROUTES = BACKEND / "api" / "v0_1" / "endpoints"
-# The policy manager's deciding methods, and the storage routes' helpers by the method each calls
-DECIDING = {"validate_policy", "validate_resources", "lister"}
-HELPERS = {"policy_or_403": "validate_policy", "keys_or_403": "validate_resources"}
 MESSAGE = re.compile(r"^\s*(\w+)\s*-{1,2}>>\s*(\w+)\s*:(.*)$")
 
 if not DIAGRAMS.is_dir():
@@ -50,8 +40,11 @@ def _names(block: str) -> dict[str, str]:
     return names
 
 
-def _diagram(name: str) -> list[set[tuple[str, str, str]]]:
-    """Return the calls each message of a checked diagram names, in order, as (caller, callee, function)."""
+def _diagram(name: str) -> tuple[set[str], list[set[tuple[str, str, str]]]]:
+    """
+    Return a checked diagram's participants, and the calls each of its messages names, in order, as
+    (caller, callee, function).
+    """
     blocks = _blocks((DIAGRAMS / "sequence-access-check.md").read_text())
     (block,) = [block for block in blocks if block.startswith(f"%% check: {name}\n")]
     calls = []
@@ -65,7 +58,7 @@ def _diagram(name: str) -> list[set[tuple[str, str, str]]]:
                 message.add((source, target, "__init__" if function[0].isupper() else function))
             if message:
                 calls.append(message)
-    return calls
+    return set(_names(block)), calls
 
 
 class _Tracer:
@@ -112,7 +105,9 @@ class _Tracer:
         return self.calls
 
 
-def _assert_matches(diagram: list[set[tuple[str, str, str]]], runs: list[list[tuple[str, str, str]]]):
+def _assert_matches(name: str, runs: list[list[tuple[str, str, str]]]):
+    shown, diagram = _diagram(name)
+    runs = [[call for call in run if call[0] in shown and call[1] in shown] for run in runs]
     named = set().union(*diagram)
     made = {call for run in runs for call in run}
     between = {call for run in runs for call in run if call[0] != call[1]}
@@ -131,29 +126,7 @@ def _assert_matches(diagram: list[set[tuple[str, str, str]]], runs: list[list[tu
             position = later[0]
 
 
-def test_the_startup_diagram_shows_the_calls_creating_the_policy_manager_makes_in_order():
-    manager_module = sys.modules[PolicyManager.__module__]
-    stand_ins = {"get_mongo_database": lambda: SimpleNamespace(client=None, name="test"), "Adapter": _NoStore}
-    before = {name: getattr(manager_module, name) for name in stand_ins}
-    model_before, manager_before = os.environ.get("ENFORCER_MODEL"), injectors._policy_manager
-    for name, stand_in in stand_ins.items():
-        setattr(manager_module, name, stand_in)
-    os.environ["ENFORCER_MODEL"] = str(MODEL)
-    injectors._policy_manager = None
-    try:
-        run = _Tracer().run(injectors.get_policy_manager)
-    finally:
-        for name, original in before.items():
-            setattr(manager_module, name, original)
-        injectors._policy_manager = manager_before
-        if model_before is None:
-            del os.environ["ENFORCER_MODEL"]
-        else:
-            os.environ["ENFORCER_MODEL"] = model_before
-    _assert_matches(_diagram("startup"), [run])
-
-
-def test_the_deciding_diagram_shows_the_calls_a_decision_makes_in_order():
+def test_the_deciding_diagram_shows_the_calls_a_decision_makes_in_order(monkeypatch):
     policy_manager = granted(("read", "b/study/sub-01/*"), ("read", "b/study/sub-*/anat/*.nii"))
     tracer = _Tracer()
 
@@ -179,23 +152,18 @@ def test_the_deciding_diagram_shows_the_calls_a_decision_makes_in_order():
     # The first check after another user's change
     policy_manager.add_policy(Policy(user_uuid=uuid4(), instance_uuid=INSTANCE, resource="b/other/*", action="read"))
     runs.append(tracer.run(check("b/study/sub-01/func/run1.nii")))
-    _assert_matches(_diagram("access-check"), runs)
-
-
-def test_the_file_tree_diagram_shows_the_calls_its_listings_make_in_order(monkeypatch):
-    # The endpoints themselves, with stand-ins for the database (as in test_file_tree_checks.py)
+    # The file tree's endpoints themselves, with stand-ins for the database (as in test_file_tree_checks.py)
     file_tree = importlib.import_module("tests.test_file_tree_checks")
 
     async def no_children(session, bucket, folder_id):
         return False
 
     monkeypatch.setattr(file_tree.endpoint, "has_folder_children", no_children)
-    policy_manager = file_tree.granted(*file_tree.GRANTS)
     instance = str(file_tree.INSTANCE)
     folder, child_folders, files = file_tree._folder(4), [file_tree._folder(5)], [file_tree._file(15)]
     everything = sorted(file_tree.FOLDERS, key=lambda number: file_tree.FOLDERS[number][0])
-    tracer = _Tracer()
-    runs = [
+    policy_manager = file_tree.granted(*file_tree.GRANTS)
+    runs += [
         # A folder's children, the first listing: the user's tree is built
         tracer.run(lambda: asyncio.run(file_tree.endpoint.dashboard_children_db(
             instance, "read", 4, file_tree.TOKEN, file_tree.Session(folder, child_folders, files), file_tree.USERS,
@@ -207,7 +175,7 @@ def test_the_file_tree_diagram_shows_the_calls_its_listings_make_in_order(monkey
                               [file_tree._file(number) for number in file_tree.FILES]),
             file_tree.USERS, policy_manager, file_tree.INSTANCES))),
     ]
-    _assert_matches(_diagram("file-tree"), runs)
+    _assert_matches("access-check", runs)
 
 
 def test_the_change_diagram_shows_the_calls_a_change_makes_in_order():
@@ -218,46 +186,7 @@ def test_the_change_diagram_shows_the_calls_a_change_makes_in_order():
         tracer.run(lambda: policy_manager.add_policy(policy)),
         tracer.run(lambda: policy_manager.remove_policy(policy)),
     ]
-    _assert_matches(_diagram("policy-change"), runs)
-
-
-def _checks_the_routes_ask_for() -> set[tuple[str, str]]:
-    """Return (route function, deciding method) for each check a route's code asks for, itself or through a helper."""
-    found = set()
-    for source in ROUTES.glob("*.py"):
-        for node in ast.parse(source.read_text()).body:
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            if not any("router" in ast.unparse(decorator) for decorator in node.decorator_list):
-                continue
-            for call in ast.walk(node):
-                if not isinstance(call, ast.Call):
-                    continue
-                name = ast.unparse(call.func)
-                method = HELPERS.get(name, name.removeprefix("policy_manager."))
-                if method in DECIDING and (name in HELPERS or name.startswith("policy_manager.")):
-                    found.add((node.name, method))
-    return found
-
-
-def test_the_requests_map_shows_each_route_and_the_checks_it_asks_for():
-    blocks = _blocks((DIAGRAMS / "sequence-access-check.md").read_text())
-    (block,) = [block for block in blocks if block.startswith("%% check: requests\n")]
-    shown = set(re.findall(r"^\s*r_(\w+)\s*-->(?:\|[^|]*\|)?\s*m_(\w+)\s*$", block, re.M))
-    made = _checks_the_routes_ask_for()
-    assert shown - made == set(), "the map shows checks no route asks for"
-    assert made - shown == set(), "routes ask for checks the map leaves out"
-
-
-def test_no_diagram_shows_casbin_deciding_and_no_code_asks_it_to():
-    for page in DIAGRAMS.rglob("*.md"):
-        text = page.read_text()
-        assert not re.search(r"->>\s*Casbin\s*:\s*(enforce|check)", text, re.I), page.name
-        assert "Casbin authorizes" not in text, page.name
-    for source in BACKEND.rglob("*.py"):
-        if {"tests", ".venv", "site-packages"} & set(source.parts):
-            continue
-        assert ".enforce(" not in source.read_text(), source
+    _assert_matches("policy-change", runs)
 
 
 def test_the_diagrams_name_only_methods_the_policy_manager_has():

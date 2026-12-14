@@ -34,9 +34,7 @@ Storage operations and access control:
 ### 🔎 [Access Check Sequences](./sequence-access-check.md)
 How an access is decided and how a policy change reaches it (checked against the code by
 `backend/tests/test_access_check_diagram.py`):
-- Which requests check what
 - Deciding a request (the policy tree)
-- Listing a folder (the file tree)
 - Changing a policy
 
 ---
