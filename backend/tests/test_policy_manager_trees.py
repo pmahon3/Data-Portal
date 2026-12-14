@@ -26,7 +26,7 @@ def _policy(resource: str, action: str = "read", user=USER, instance=INSTANCE) -
 def _decides(policy_manager, resource: str, action: str = "read") -> bool:
     policy = Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=resource, action=action)
     by_routes = policy_manager.validate_policy(policy)
-    by_tree = action in policy_manager.get_allowed_actions(USER, INSTANCE, resource, [action])
+    by_tree = action in policy_manager.walker(USER, INSTANCE, [action]).allowed_actions(resource)
     assert by_routes is by_tree
     return by_routes
 
@@ -143,7 +143,7 @@ def test_checks_running_beside_changes_end_on_the_last_change():
     assert _decides(policy_manager, "b/keep/x.nii")
 
 
-def test_a_walker_answers_as_get_allowed_actions_does_for_every_path_it_is_asked():
+def test_a_walker_kept_across_paths_answers_as_a_new_one_does_for_every_path_it_is_asked():
     rng = random.Random(20261215)
     policies = [("read", "b/f/*"), ("write", "b/f/*.nii"), ("*", "b/g/**"), ("read", "b/h/x.txt"), ("write", "**/raw")]
     policy_manager = granted(*policies)
@@ -153,7 +153,7 @@ def test_a_walker_answers_as_get_allowed_actions_does_for_every_path_it_is_asked
         path = "/".join(rng.choice(names) for _ in range(rng.randint(1, 4)))
         path += "/" if rng.random() < 0.4 else ""
         actions = rng.choice([None, ["read"], ["write", "read", "write"]])
-        expected = policy_manager.get_allowed_actions(USER, INSTANCE, path, actions or ["read", "write"])
+        expected = policy_manager.walker(USER, INSTANCE, actions or ["read", "write"]).allowed_actions(path)
         assert walk.allowed_actions(path, actions) == expected, path
         assert expected == [action for action in dict.fromkeys(actions or ["read", "write"])
                             if decides([(policy, held) for held, policy in policies], path, action)]

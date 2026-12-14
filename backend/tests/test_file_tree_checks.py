@@ -21,7 +21,7 @@ import pytest
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:1/test")  # read at import, never used
 
 from api.v0_1.endpoints import file_tree_db as endpoint  # noqa: E402
-from core.utils.policy_paths import covers  # noqa: E402
+from glob_reference import covers  # noqa: E402
 from policy_check import INSTANCE, USER, granted  # noqa: E402
 
 BUCKET = "b"

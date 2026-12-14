@@ -8,19 +8,14 @@ everything. Nothing else is special: "{a,b}" means those characters. A permissio
 depth it is written to: "bucket/folder/*" names the subfolders of folder, which are shown, and nothing
 inside them.
 
-covers() says what a policy path covers, for model.conf and the file tree alike: a path without "*",
-"?" or "[" is compared as text, and any other is matched by wcmatch. The save checks keep every other
-kind of path out of the policy store, and keep requests that could climb out of a folder out of
-decisions.
+A path without "*", "?" or "[" is compared as text. The policy tree (core/utils/policy_tree.py) decides
+what a policy covers; this module holds the save checks, which keep every other kind of path out of the
+policy store, and the check that keeps requests that could climb out of a folder out of decisions.
 
 Requirements: AC-1, AC-5, AC-6 (docs/requirements/access-control.md).
 """
 
 from __future__ import annotations
-
-from functools import lru_cache
-
-from wcmatch import glob
 
 
 class InvalidPolicyPathError(ValueError):
@@ -117,76 +112,6 @@ def is_pattern(policy: str) -> bool:
     Example: "b/f/*" -> True; "b/f/x?.nii" -> True; "b/f/x.nii" -> False
     """
     return not PATTERN_CHARACTERS.isdisjoint(policy)
-
-
-@lru_cache(maxsize=None)
-def matches(pattern: str):
-    """
-    Return the compiled matcher for a pattern, compiled once per process: "**" is any number of
-    folders, "*" matches hidden names too, and letter case counts whatever the platform.
-    """
-    return glob.compile(pattern, flags=glob.GLOBSTAR | glob.CASE | glob.DOTGLOB).match
-
-
-def covers(request: str, policy: str) -> bool:
-    """
-    Return whether a policy path covers any path a request names: a file request ("bucket/a.txt") names
-    itself, a folder request ("bucket/folder/") everything that could be under it. model.conf calls this
-    for every decision, and the file tree for the user's own policies.
-
-    Two questions: does the policy grant the request itself, and, for a folder, does the folder lead to
-    something the policy grants. The second is the first turned round: the folder read as a policy
-    ("bucket/folder/**") would cover something the policy names.
-
-    Example: ("b/f/x.nii", "b/f/*.nii") -> True; ("b/f/x.txt", "b/f/*.nii") -> False
-    Example: ("b/sub-01/anat/", "b/sub-*/anat/*") -> True; ("b/sub-01/func/", "b/sub-*/anat/*") -> False
-    Example: ("b/f/a/", "b/f/*") -> True; ("b/f/a/x.nii", "b/f/*") -> False
-    """
-    # 1. The policy grants the request itself
-    if grants(policy, request):
-        return True
-    # 2. The request is a folder on the way to something the policy grants
-    return request.endswith("/") and leads_to(request, policy)
-
-
-def grants(policy: str, request: str) -> bool:
-    """
-    Return whether a policy grants the requested path itself: a file, or a folder ("bucket/f/a/") the
-    policy names.
-
-    Example: ("b/f/**", "b/f/a/x.nii") -> True; ("b/f/*", "b/f/a/x.nii") -> False
-    Example: ("b/f/*", "b/f/a/") -> True; ("b/f/x.nii", "b/f/") -> False
-    """
-    # A path without pattern characters names one file, compared as text
-    if not is_pattern(policy):
-        return request == policy
-    # No request with an empty part ("bucket//f/x.nii"), which names another object
-    if "//" in request:
-        return False
-    # The whole path matches the pattern: a "*" stays in one name, so the policy reaches only the depth
-    # it is written to
-    return matches(policy)(request)
-
-
-def leads_to(folder: str, policy: str) -> bool:
-    """
-    Return whether a folder ("bucket/f/") leads to something a policy grants: read as a policy
-    ("bucket/f/**"), the folder would cover something the policy names.
-
-    Example: ("b/", "b/f/x.nii") -> True; ("b/sub-01/", "b/sub-*/anat*.txt") -> True
-    Example: ("b/g/", "b/f/*") -> False
-    """
-    # A file policy: the folder leads to it if the policy's path starts with the folder's
-    if not is_pattern(policy):
-        return policy.startswith(folder)
-    # A folder with an empty part ("bucket//f/") names another object, which no pattern covers
-    if "//" in folder:
-        return False
-    # A glob matches whole paths only, so "b/sub-01" doesn't match "b/sub-*/anat*.txt" though
-    # "b/sub-01/anat1.txt" does. The folder leads to the pattern's files if it matches the pattern cut
-    # short at some depth ("b", then "b/sub-*")
-    parts = policy.split("/")
-    return any(matches("/".join(parts[:depth]))(folder[:-1]) for depth in range(1, len(parts)))
 
 
 def is_safe_request_path(path: str) -> bool:

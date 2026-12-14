@@ -210,7 +210,6 @@ classDiagram
         +remove_user_policy_store(user_uuid) bool
         +validate_policy(policy) bool
         +validate_resources(user_uuid, instance_uuid, resources, action) list~bool~
-        +get_allowed_actions(user_uuid, instance_uuid, resource, actions) list~str~
         +walker(user_uuid, instance_uuid, actions) Walker
         +create_agreement(agreement) bool
         +remove_agreement(agreement) bool

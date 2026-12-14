@@ -87,7 +87,7 @@ sequenceDiagram
     PM->>CE: Enforcer(model.conf, adapter)
     CE->>CE: load_policy()
     CE->>DB: load_policy(model): every stored policy, into memory
-    PM->>CE: add_function("covers", covers) and enable_auto_save(True)
+    PM->>CE: enable_auto_save(True)
     Note over PM,CE: Nothing is grouped or built yet: the first check does that, from memory.
 ```
 

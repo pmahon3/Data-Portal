@@ -30,7 +30,7 @@ DIAGRAMS = Path(__file__).resolve().parents[2] / "docs" / "diagrams"
 BACKEND = Path(__file__).resolve().parents[1]
 ROUTES = BACKEND / "api" / "v0_1" / "endpoints"
 # The policy manager's deciding methods, and the storage routes' helpers by the method each calls
-DECIDING = {"validate_policy", "validate_resources", "get_allowed_actions", "walker"}
+DECIDING = {"validate_policy", "validate_resources", "walker"}
 HELPERS = {"policy_or_403": "validate_policy", "keys_or_403": "validate_resources"}
 MESSAGE = re.compile(r"^\s*(\w+)\s*-{1,2}>>\s*(\w+)\s*:(.*)$")
 

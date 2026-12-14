@@ -10,7 +10,7 @@ import casbin.util
 from core.db import get_mongo_database
 from core.services.policies.models import Policy, Agreement
 from core.utils.policy_tree import PolicyTree, Walker
-from core.utils.policy_paths import covers, is_safe_request_path
+from core.utils.policy_paths import is_safe_request_path
 
 
 class PolicyManager:
@@ -44,8 +44,6 @@ class PolicyManager:
 
         # Pass the adapter to the Enforcer so it owns policy persistence
         self.enforcer = Enforcer(os.environ['ENFORCER_MODEL'], adapter, enable_log=False)
-        # model.conf's matcher calls covers(): without it every check raises
-        self.enforcer.add_function("covers", covers)
         self.enforcer.enable_auto_save(True)
         # Decisions are made from each user's policy tree on each storage instance, built from the
         # enforcer's policies: the policies grouped by user and instance, the trees built so far, and the
@@ -307,7 +305,7 @@ class PolicyManager:
 
     def walker(self, user_uuid: UUID | str, instance_uuid: UUID | str, actions: list[str] | None = None) -> Walker:
         """
-        Return get_allowed_actions() for one user and storage instance, for path after path: each
+        Return the actions allowed on each path, for one user and storage instance, path after path: each
         folder's state is kept, so a path in a folder decided before costs one step (the file tree's
         listings). It answers from the policies as they are when it's made.
 
@@ -315,29 +313,6 @@ class PolicyManager:
         """
         tree = self._tree(str(UUID(str(user_uuid))), str(UUID(str(instance_uuid))))
         return Walker(tree, self._actions if actions is None else actions)
-
-    def get_allowed_actions(
-        self,
-        user_uuid: UUID,
-        instance_uuid: UUID,
-        resource: str,
-        actions_to_check: list[str] | None = None,
-    ) -> list[str]:
-        """
-        Given this user and resource, return what actions they are allowed
-        """
-        if actions_to_check is None:
-            actions_to_check = self._actions
-            
-        if not is_safe_request_path(resource):
-            return []
-        # What model.conf's matcher decides for each action, from the policy tree (AC-11)
-        tree = self._tree(str(user_uuid), str(instance_uuid))
-        allowed_actions = []
-        for action in actions_to_check:
-            if action not in allowed_actions and tree.decide(resource, action):
-                allowed_actions.append(action)
-        return allowed_actions
 
     def create_agreement(self, agreement: Agreement) -> bool:
         """

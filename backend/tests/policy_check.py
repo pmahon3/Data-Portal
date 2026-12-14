@@ -4,7 +4,7 @@ Saving and deciding policies the way the backend does, with policies held in mem
 
 A policy is saved through the create-policy endpoint with stand-in managers, so it goes through
 whatever checks a new policy gets. Requests are then decided by the policy manager's own checks,
-validate_policy (storage routes) and get_allowed_actions (the file tree), which must agree. The policy manager is built
+validate_policy (storage routes) and walker (the file tree), which must agree. The policy manager is built
 by its own constructor from model.conf, with a stand-in for the MongoDB policy store. No database,
 Keycloak or storage needed.
 """
@@ -135,6 +135,6 @@ def allowed(resources: list[str], request: str, action: str = "read", policy_act
     policy_manager = manager(resources, policy_action)
     policy = Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=request, action=action)
     by_routes = policy_manager.validate_policy(policy)
-    by_tree = action in policy_manager.get_allowed_actions(USER, INSTANCE, request, [action])
+    by_tree = action in policy_manager.walker(USER, INSTANCE, [action]).allowed_actions(request)
     assert by_routes is by_tree, f"storage routes say {by_routes}, the file tree says {by_tree}"
     return by_routes
