@@ -99,8 +99,8 @@ path is decided by reading it one name at a time from the top, keeping the branc
 Once nothing is left in play, the answer is no; once a branch ends at a folder held whole (`folder/**`),
 the answer is yes for everything below it. `validate_resources` reads its paths as one tree of names,
 so a folder shared by many paths is read once, and nothing under a folder that can't lead to a policy
-is read at all. A name no well-formed path has (empty, `.`) and a policy the save check would refuse
-are decided by `covers()` on the whole path, as before.
+is read at all. A path with a name no well-formed path has (empty, `.`) is refused, and a stored
+policy the save check would refuse grants nothing.
 
 ```mermaid
 %% check: access-check
@@ -133,9 +133,6 @@ sequenceDiagram
         PT->>PP: is_pattern(path), for each policy for the action or for "*", to file its parts as names or patterns
     end
     PT->>PT: step(state, name), one name at a time from the top, stopping when nothing is left in play or a held folder is reached
-    opt a name no well-formed path has, or a policy the save check would refuse
-        PT->>PP: covers(path, policy), on the whole path
-    end
     opt several paths: validate_resources
         PM->>PP: is_safe_request_path(path), for each path: an unsafe one is refused whatever the tree says
     end

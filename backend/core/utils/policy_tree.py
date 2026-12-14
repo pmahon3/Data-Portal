@@ -14,9 +14,8 @@ folder granted or on the way to something granted), full (every path below is gr
 (nothing at or below is). Many paths are decided by stepping the folders they share once
 (decide_all), and a listing steps each child from its folder's state (Walker).
 
-The tree answers as covers() (core/utils/policy_paths.py) does over each policy: covers() is the
-definition and the tests compare the two. A path with an empty, "." or ".." name, and a policy the
-save check would refuse, are decided by covers() itself, on the whole path.
+A request with an empty, "." or ".." name is badly formed and refused: nothing covers it. A stored
+policy the save check would refuse (such a name, or "**" inside a name) grants nothing.
 
 Requirements: AC-1, AC-5, AC-11 (docs/requirements/access-control.md).
 """
@@ -31,12 +30,11 @@ from typing import NamedTuple
 
 from wcmatch import glob
 
-from core.utils import policy_paths
 from core.utils.policy_paths import ANY_DEPTH, is_pattern, is_safe_request_path
 
 # The policy action allowing every action
 EVERY_ACTION = "*"
-# Names no well-formed path has: a path with one is decided by covers() on the whole path
+# Names no well-formed path has: a request with one is refused, a policy with one grants nothing
 UNFORMED = frozenset(["", ".", ".."])
 # Characters that make a part of a pattern match something other than the name it spells
 WILDCARDS = frozenset("*?[\\")
@@ -58,7 +56,7 @@ def parts_of(path: str) -> list[str]:
 def name_matcher(part: str):
     """
     Return the matcher for one part of a pattern, compiled once per process: it matches one name as
-    covers() does inside a whole path ("*" any run of characters, hidden names included; case counts).
+    a glob does inside a whole path ("*" any run of characters, hidden names included; case counts).
     """
     return glob.compile(part, flags=glob.CASE | glob.DOTGLOB).match
 
@@ -92,7 +90,7 @@ class State(NamedTuple):
     within: frozenset
     # Whether the last part read was a folder's; None before any
     folder: bool | None
-    # No name read so far is empty, "." or "..": otherwise covers() decides, on the whole path
+    # No name read so far is empty, "." or "..": otherwise nothing at or below is covered
     formed: bool
     up: State | None
     part: str
@@ -112,10 +110,7 @@ class Machine:
 
     def __init__(self, paths: Iterable[str]):
         self.root = Node()
-        self.paths = list(paths)
-        # Policies the save check would refuse: decided by covers() on the whole path
-        self.others: list[str] = []
-        for path in self.paths:
+        for path in paths:
             self._add(path)
         self.start = State(self, *_closure({self.root}, ()), None, True, None, "")
 
@@ -125,7 +120,7 @@ class Machine:
         if any(part in UNFORMED for part in parts) or (
             pattern and any(ANY_DEPTH in part and part != ANY_DEPTH for part in parts)
         ):
-            self.others.append(path)
+            # A policy the save check would refuse grants nothing
             return
         node = self.root
         for part in parts:
@@ -169,19 +164,10 @@ class Machine:
         return State(self, *_closure(at, within), folder, True, state, part)
 
     def allowed(self, state: State) -> bool:
-        """Return whether the path read so far is covered, as covers() says over each policy."""
-        if state.folder is None:
+        """Return whether the path read so far is covered: granted, or a folder on the way to a grant."""
+        if state.folder is None or not state.formed:
             return False
-        if state.formed:
-            if self._grants(state) or (state.folder and self._leads(state)):
-                return True
-            if not self.others:
-                return False
-            policies = self.others
-        else:
-            policies = self.paths
-        path = state.path
-        return any(policy_paths.covers(path, policy) for policy in policies)
+        return self._grants(state) or bool(state.folder and self._leads(state))
 
     def full(self, state: State) -> bool:
         """
@@ -197,7 +183,7 @@ class Machine:
     def dead(self, state: State) -> bool:
         """Return whether nothing at or below the path read so far is covered."""
         if state.folder is None:
-            return not (self.root.goes_on() or self.others)
+            return not self.root.goes_on()
         # A folder is covered exactly when it is granted or on the way to something granted
         return not self.allowed(state)
 
@@ -215,7 +201,7 @@ class Machine:
 
     @staticmethod
     def _leads(state: State) -> bool:
-        # A policy goes on past the folder: what covers() calls leading to it
+        # A policy goes on past the folder: the folder leads to it
         return any(node.goes_on() for node in state.at)
 
 
@@ -327,7 +313,7 @@ class PolicyTree:
 
 class Walker:
     """
-    Answer get_allowed_actions() for path after path, keeping each folder's state per action: a path
+    Answer which actions are allowed on path after path, keeping each folder's state per action: a path
     whose folder was decided before costs one step, as a listing's children do; any other is walked
     from the top once.
 

@@ -143,7 +143,6 @@ def test_checks_running_beside_changes_end_on_the_last_change():
     assert _decides(policy_manager, "b/keep/x.nii")
 
 
-@pytest.mark.xfail(strict=True, reason="the tree hands a badly formed path, and a policy the save check refuses, to the old whole-path match instead of refusing it")
 def test_a_walker_answers_as_get_allowed_actions_does_for_every_path_it_is_asked():
     rng = random.Random(20261215)
     policies = [("read", "b/f/*"), ("write", "b/f/*.nii"), ("*", "b/g/**"), ("read", "b/h/x.txt"), ("write", "**/raw")]

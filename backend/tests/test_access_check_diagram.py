@@ -174,7 +174,7 @@ def test_the_deciding_diagram_shows_the_calls_a_decision_makes_in_order():
             USER, INSTANCE, ["b/study/sub-01/a.nii", "b/study/sub-07/anat/t1.nii", "b/other/a.nii"], "read"
         )),
     ]
-    # A name no well-formed path has: covers() decides, on the whole path
+    # A name no well-formed path has: refused, with no policy read
     runs.append(tracer.run(check("b/study/sub-01/./run1.nii")))
     # The first check after another user's change
     policy_manager.add_policy(Policy(user_uuid=uuid4(), instance_uuid=INSTANCE, resource="b/other/*", action="read"))

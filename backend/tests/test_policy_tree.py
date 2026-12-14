@@ -111,11 +111,7 @@ def _steps(monkeypatch) -> Counter:
     return stepped
 
 
-@pytest.mark.parametrize("checked", [
-    pytest.param(True, id="saved policies"),
-    pytest.param(False, id="policies written without the save check", marks=pytest.mark.xfail(
-        strict=True, reason="the tree hands a badly formed path, and a policy the save check refuses, to the old whole-path match instead of refusing it")),
-])
+@pytest.mark.parametrize("checked", [True, False], ids=["saved policies", "policies written without the save check"])
 def test_the_policy_tree_answers_as_a_glob_over_the_whole_path_does(checked):
     rng = random.Random(20261213 + checked)
     shapes = Counter()
@@ -196,7 +192,6 @@ def test_each_shape_of_grant_reaches_only_the_depth_it_is_written_to(policy, cov
         assert tree.decide(request, "read") is expected, request
 
 
-@pytest.mark.xfail(strict=True, reason="the tree hands a badly formed path, and a policy the save check refuses, to the old whole-path match instead of refusing it")
 def test_a_badly_formed_request_is_refused_and_a_badly_formed_policy_grants_nothing():
     policies = [("*/raw/*", "read"), ("b/a?.txt", "read"), ("b/f/", "write"), ("b//x.nii", "read"),
                 ("b/f/**/*.nii", "read"), ("b/[ab]*/x", "read"), ("/c/x", "read"), ("b/./y", "read"),
