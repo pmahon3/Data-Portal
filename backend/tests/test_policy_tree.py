@@ -242,9 +242,6 @@ def test_many_paths_are_decided_stepping_each_folder_they_share_once_and_nothing
 
 
 
-@pytest.mark.xfail(strict=True, reason="A file's name is tried against every pattern held at its level, also "
-                                       "those that need another file ending: a check costs more the more "
-                                       "patterns a user holds")
 def test_a_name_is_tried_only_against_the_patterns_its_ending_allows(monkeypatch):
     # "*.json" can't match "t1.nii": a pattern whose last characters fix a file ending is tried only on
     # names with that ending, so 20 patterns for 20 endings cost a file one try, not 20 (AC-11)

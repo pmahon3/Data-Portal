@@ -39,6 +39,8 @@ EVERY_ACTION = "*"
 UNFORMED = frozenset(["", ".", ".."])
 # Characters that make a part of a pattern match something other than the name it spells
 WILDCARDS = frozenset("*?[\\")
+# After the last of these a pattern's part is plain text, which every name it matches ends with
+PATTERN_CHARACTERS = "*?[]\\"
 # A path's parts as they are stepped: each folder's name with its "/", then a file's name
 PARTS = re.compile(r"[^/]*/|[^/]+$")
 NOWHERE: frozenset = frozenset()
@@ -62,15 +64,42 @@ def name_matcher(part: str):
     return glob.compile(part, flags=glob.CASE | glob.DOTGLOB).match
 
 
+def ending_needed(part: str) -> str | None:
+    """
+    Return the ending (the text after a name's last ".") of every name one part of a pattern matches,
+    or None if the part doesn't fix one: its text after the last pattern character, if that has a ".".
+
+    Example: "*.nii" -> "nii"; "*.nii.gz" -> "gz"; "sub-*" -> None; "*.[nN]ii" -> None
+    """
+    tail = part[max(part.rfind(character) for character in PATTERN_CHARACTERS) + 1:]
+    if "." not in tail:
+        return None
+    return tail.rsplit(".", 1)[1]
+
+
+def ending_of(name: str) -> str | None:
+    """
+    Return the text after a name's last ".", or None.
+
+    Example: "x.nii.gz" -> "gz"; "README" -> None
+    """
+    if "." not in name:
+        return None
+    return name.rsplit(".", 1)[1]
+
+
 class Node:
     """A place in the trie: the names of some policies up to here, and the ways they go on."""
 
-    __slots__ = ("names", "patterns", "any_depth", "after_any_depth", "ends", "ends_as_text")
+    __slots__ = ("names", "patterns", "tried", "any_depth", "after_any_depth", "ends", "ends_as_text")
 
     def __init__(self, after_any_depth: bool = False):
         # On by a name spelled out, by a pattern tried on the name, or by "**"
         self.names: dict[str, Node] = {}
         self.patterns: dict[str, Node] = {}
+        # The patterns filed by the ending they need (None: any), each with its matcher: a name is
+        # tried only against those its own ending allows
+        self.tried: dict[str | None, list[tuple]] = {}
         self.any_depth: Node | None = None
         # Reached through "**": a pattern ending here needs the "**" to have taken a name
         self.after_any_depth = after_any_depth
@@ -133,7 +162,12 @@ class Machine:
                     node.any_depth = Node(after_any_depth=True)
                 node = node.any_depth
             elif pattern and not WILDCARDS.isdisjoint(part):
-                node = node.patterns.setdefault(part, Node())
+                if part not in node.patterns:
+                    node.patterns[part] = Node()
+                    node.tried.setdefault(ending_needed(part), []).append(
+                        (name_matcher(part), node.patterns[part])
+                    )
+                node = node.patterns[part]
             else:
                 node = node.names.setdefault(part, Node())
         if pattern:
@@ -159,13 +193,19 @@ class Machine:
             # Granted whatever the policies nested below say: none is looked at
             return State(self, NOWHERE, NOWHERE, folder, True, state, part, True)
         at, within = set(), set(state.within)
+        ending = ending_of(name)
         for node in state.at:
             child = node.names.get(name)
             if child is not None:
                 at.add(child)
-            for pattern, child in node.patterns.items():
-                if name_matcher(pattern)(name):
-                    at.add(child)
+            if node.tried:
+                for matches, child in node.tried.get(None, ()):
+                    if matches(name):
+                        at.add(child)
+                if ending is not None:
+                    for matches, child in node.tried.get(ending, ()):
+                        if matches(name):
+                            at.add(child)
             if node.any_depth is not None:
                 within.add(node.any_depth)
         reached, within = _closure(at, within)
