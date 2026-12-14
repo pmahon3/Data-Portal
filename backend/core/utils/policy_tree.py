@@ -9,10 +9,11 @@ takes any number of names. A state is the set of places in the trie that the nam
 For files, folders at any depth ("b/f/**") and what is directly in a folder ("b/f/*") a state holds a
 few places and a step is a few lookups; other patterns can hold more places, each tried on the name.
 
-Three answers are read off a state: allowed (the path read so far is covered: a file granted, or a
-folder granted or on the way to something granted), full (every path below is granted) and dead
-(nothing at or below is). Many paths are decided by stepping the folders they share once
-(traverse, behind decide_all), and a listing steps each child from its folder's state (Lister).
+One answer is read off a state: allowed (the path read so far is covered: a file granted, or a folder
+granted or on the way to something granted). Nothing is covered below a folder that isn't. Below a
+folder held whole ("b/f/**") everything is granted, so a step there looks at no policy, however many
+are nested in it. Many paths are decided by stepping the folders they share once (traverse, behind
+decide_all), and a listing steps each child from its folder's state (Lister).
 
 A request with an empty, "." or ".." name is badly formed and refused: nothing covers it. A stored
 policy the save check would refuse (such a name, or "**" inside a name) grants nothing.
@@ -94,6 +95,8 @@ class State(NamedTuple):
     formed: bool
     up: State | None
     part: str
+    # A folder held whole ("**" ends a policy here), or a path below one: everything below is granted
+    whole: bool = False
 
     @property
     def path(self) -> str:
@@ -112,7 +115,8 @@ class Machine:
         self.root = Node()
         for path in paths:
             self._add(path)
-        self.start = State(self, *_closure({self.root}, ()), None, True, None, "")
+        everything = self.root.any_depth is not None and self.root.any_depth.ends
+        self.start = State(self, *_closure({self.root}, ()), None, True, None, "", everything)
 
     def _add(self, path: str) -> None:
         pattern = is_pattern(path)
@@ -151,6 +155,9 @@ class Machine:
             raise ValueError(f"{part!r} is not one name")
         if not state.formed or name in UNFORMED:
             return State(self, NOWHERE, NOWHERE, folder, False, state, part)
+        if state.whole:
+            # Granted whatever the policies nested below say: none is looked at
+            return State(self, NOWHERE, NOWHERE, folder, True, state, part, True)
         at, within = set(), set(state.within)
         for node in state.at:
             child = node.names.get(name)
@@ -161,31 +168,20 @@ class Machine:
                     at.add(child)
             if node.any_depth is not None:
                 within.add(node.any_depth)
-        return State(self, *_closure(at, within), folder, True, state, part)
+        reached, within = _closure(at, within)
+        # A "**" that ends a policy has taken this name, or takes what is below this folder
+        whole = any(node.ends for node in within) or (
+            folder and any(node.any_depth is not None and node.any_depth.ends for node in reached)
+        )
+        return State(self, reached, within, folder, True, state, part, whole)
 
     def allowed(self, state: State) -> bool:
         """Return whether the path read so far is covered: granted, or a folder on the way to a grant."""
         if state.folder is None or not state.formed:
             return False
+        if state.whole:
+            return True
         return self._grants(state) or bool(state.folder and self._leads(state))
-
-    def full(self, state: State) -> bool:
-        """
-        Return whether every well-formed path below is granted: the state holds a "**" that ends a
-        policy. False is always safe to answer.
-        """
-        if not state.formed or state.folder is False:
-            return False
-        return any(node.ends for node in state.within) or any(
-            node.any_depth is not None and node.any_depth.ends for node in state.at
-        )
-
-    def dead(self, state: State) -> bool:
-        """Return whether nothing at or below the path read so far is covered."""
-        if state.folder is None:
-            return not self.root.goes_on()
-        # A folder is covered exactly when it is granted or on the way to something granted
-        return not self.allowed(state)
 
     def _grants(self, state: State) -> bool:
         if not state.folder and any(node.ends_as_text for node in state.at):
@@ -256,16 +252,6 @@ class PolicyTree:
         """Return whether the path read so far is covered."""
         return state.machine.allowed(state)
 
-    @staticmethod
-    def full(state: State) -> bool:
-        """Return whether every well-formed path below is granted."""
-        return state.machine.full(state)
-
-    @staticmethod
-    def dead(state: State) -> bool:
-        """Return whether nothing at or below is covered."""
-        return state.machine.dead(state)
-
     def decide(self, path: str, action: str) -> bool:
         """
         Return whether a policy for ``action``, or for every action, covers the path.
@@ -281,7 +267,7 @@ class PolicyTree:
     def decide_all(self, paths: list[str], action: str) -> list[bool]:
         """
         Return decide()'s answer for each path, stepping each folder the paths share once and nothing
-        below a folder that is dead.
+        below a folder that isn't covered.
 
         Example: (["b/f/a.nii", "b/g/a.nii"], "read") with only "b/f/*" held -> [True, False]
         """
@@ -310,7 +296,7 @@ def request_trie(paths: Iterable[str]) -> dict:
 def traverse(machine: Machine, requests: dict) -> Iterator[int]:
     """
     Yield the index of each path in a request trie that is covered, stepping each part once from the
-    state of the folder above it and nothing below a folder that is dead.
+    state of the folder above it and nothing below a folder that isn't covered.
 
     Example: traverse(machine, request_trie(["b/f/a.nii", "b/g/a.nii"])) yields 0 with only "b/f/*" held
     """
@@ -321,7 +307,7 @@ def traverse(machine: Machine, requests: dict) -> Iterator[int]:
             if part is None:
                 continue
             reached = machine.step(state, part)
-            # A folder that isn't covered is dead: nothing below it is
+            # Nothing is covered below a folder that isn't
             if not machine.allowed(reached):
                 continue
             yield from below.get(None, ())

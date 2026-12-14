@@ -27,13 +27,14 @@ flowchart TD
 
 Reading `b/study/sub-01/anat/t1.nii`: after `b/study/` one branch is in play, `study`; after `sub-01/`
 two are, `sub-01` and `sub-*`, since the pattern matches the name too. `sub-01` goes on to `**`, a folder
-held whole, so the answer is yes without reading the rest. Reading `b/other/` leaves nothing in play: no,
-for it and everything below it.
+held whole: the answer is yes, and the names after it are read without looking at a policy, only to refuse
+an empty, `.` or `..` name. Reading `b/other/` leaves nothing in play: no, for it and everything below it.
+A folder on the way to something granted (`b/`, `b/study/`) is allowed too, so it can be shown.
 
 ## Deciding a request
 
-A path is read one name at a time from the top of the tree. It stops at no once nothing can match, and
-at yes once it reaches a folder held whole (`folder/**`). A route that opens one thing asks
+A path is read one name at a time from the top of the tree. Once nothing can match, nothing below is
+looked at; below a folder held whole (`folder/**`) every name is a yes without looking at a policy. A route that opens one thing asks
 `validate_policy`; one that touches many files (a folder download, delete or upload) asks
 `validate_resources` once for all of them; the file tree asks for a `lister`, which decides each child
 in one step from its folder.

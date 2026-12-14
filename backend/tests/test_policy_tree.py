@@ -1,7 +1,7 @@
 # backend/tests/test_policy_tree.py
 """
 A user's policies read as their policy tree, one name of a path at a time: it must answer as one glob
-over each whole path does (tests/glob_reference.py), its full and dead answers must hold for everything below, and a folder's
+over each whole path does (tests/glob_reference.py), nothing below a folder that isn't covered may be, everything below a folder held whole must be, and a folder's
 children must each cost one step from the folder.
 
 Verifies: AC-1, AC-5, AC-11 (docs/requirements/access-control.md)
@@ -134,9 +134,9 @@ def test_the_policy_tree_answers_as_a_glob_over_the_whole_path_does(checked):
                ["everything", "directly in a folder", "a folder at any depth", "pattern", "file"]) >= 30, shapes
 
 
-def test_full_and_dead_hold_for_everything_below_and_dead_is_exactly_not_covered():
+def test_nothing_is_covered_below_a_folder_that_isnt_and_everything_is_below_a_folder_held_whole():
     rng = random.Random(20261214)
-    full_folders = dead_folders = 0
+    whole_folders = hidden_folders = 0
     for _ in range(300):
         policies = []
         for _ in range(rng.randint(1, 8)):
@@ -150,22 +150,22 @@ def test_full_and_dead_hold_for_everything_below_and_dead_is_exactly_not_covered
                 continue
             for action in ACTIONS:
                 state = _walk(tree, request, action)
-                # Dead: nothing below is covered, so a listing can leave the folder out; a folder that
-                # isn't covered is dead, so pruning leaves out exactly the folders it hides
-                assert tree.dead(state) is not _by_glob(policies, request, action), (policies, request, action)
-                # Full: everything below is covered, so its files need no check of their own; only paths
-                # the routes accept count (a path with an empty or ".." part is refused before any policy is read)
-                full = tree.full(state) and is_safe_request_path(request)
-                dead_folders += tree.dead(state)
-                full_folders += full
+                # A folder that isn't covered: nothing below is, so a listing or a traversal can leave
+                # it out. Held whole: everything below is, so a step there looks at no policy; only paths
+                # the routes accept count (one with an empty or ".." part is refused before any policy is read)
+                hidden = not tree.allowed(state)
+                assert hidden is not _by_glob(policies, request, action), (policies, request, action)
+                whole = state.whole and is_safe_request_path(request)
+                hidden_folders += hidden
+                whole_folders += whole
                 for _ in range(4):
                     below = _below(rng, request)
-                    if tree.dead(state):
+                    if hidden:
                         assert not _by_glob(policies, below, action), (policies, request, below, action)
-                    if full and is_safe_request_path(below):
+                    if whole and is_safe_request_path(below):
                         assert _by_glob(policies, below, action), (policies, request, below, action)
-    # Both answer yes often enough to be checked
-    assert dead_folders >= 1000 and full_folders >= 300, (dead_folders, full_folders)
+    # Both happen often enough to be checked
+    assert hidden_folders >= 1000 and whole_folders >= 300, (hidden_folders, whole_folders)
 
 
 def test_a_badly_formed_request_is_refused_and_a_badly_formed_policy_grants_nothing():
@@ -180,8 +180,6 @@ def test_a_badly_formed_request_is_refused_and_a_badly_formed_policy_grants_noth
     assert tree.decide("c/raw/x.nii", "read") and tree.decide("b/ab.txt", "read")
 
 
-@pytest.mark.xfail(strict=True, reason="Below a folder held whole, every nested grant stays in play: a step "
-                                       "costs more the deeper the grants nest")
 def test_a_step_below_a_folder_held_whole_looks_at_no_policy_however_many_are_nested_in_it():
     # A step costs the places in play. Below "b/**" everything is granted already, so the grants
     # nested in it ("b/n/**", "b/n/n/**", ...) add nothing and must not add places (AC-11)
@@ -227,16 +225,16 @@ def test_a_child_is_decided_from_its_folders_state_in_one_step_without_matching_
     assert calls == Counter(), calls
     assert sum(stepped.values()) == len(names)
     assert decided == expected and any(decided) and not all(decided)
-    assert tree.full(tree.step(state, "all/")) and tree.dead(tree.step(state, "gone/"))
+    assert tree.step(state, "all/").whole and not tree.allowed(tree.step(state, "gone/"))
 
 
-def test_many_paths_are_decided_stepping_each_folder_they_share_once_and_nothing_below_a_dead_one(monkeypatch):
+def test_many_paths_are_decided_stepping_each_folder_they_share_once_and_nothing_below_one_that_isnt_covered(monkeypatch):
     tree = _tree([("b/f/*", "read"), ("b/g/**", "read")])
     paths = [f"b/{folder}/{name}" for folder in ("f", "g", "h") for name in ("x.nii", "y.nii", "s/z.nii")]
     stepped = _steps(monkeypatch)
     answers = tree.decide_all(paths, "read")
     assert answers == [_by_glob([("b/f/*", "read"), ("b/g/**", "read")], path, "read") for path in paths]
-    # "b/" once, each folder once; "b/h/" is dead, so nothing below it is stepped ("b/f/s/" is covered:
+    # "b/" once, each folder once; "b/h/" isn't covered, so nothing below it is stepped ("b/f/s/" is covered:
     # "b/f/*" matches the folder by name)
     assert stepped["b/"] == 1 and stepped["f/"] == stepped["g/"] == stepped["h/"] == 1
     assert stepped["x.nii"] == 2 and stepped["s/"] == 2 and stepped["z.nii"] == 2

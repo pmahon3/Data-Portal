@@ -238,8 +238,6 @@ classDiagram
         +start(action) State
         +step(state, name) State
         +allowed(state) bool
-        +full(state) bool
-        +dead(state) bool
         +decide(path, action) bool
         +decide_all(paths, action) list~bool~
     }

@@ -268,5 +268,5 @@ def test_the_example_tree_is_the_tree_its_policies_make_and_reads_as_the_page_sa
         return state
 
     assert len(read("b/study/").at) == 1 and len(read("b/study/sub-01/").at) >= 2
-    assert tree.full(read("b/study/sub-01/")) and tree.decide("b/study/sub-01/anat/t1.nii", "read")
-    assert tree.dead(read("b/other/"))
+    assert read("b/study/sub-01/").whole and tree.decide("b/study/sub-01/anat/t1.nii", "read")
+    assert not tree.allowed(read("b/other/")) and not tree.decide("b/other/x.nii", "read")
