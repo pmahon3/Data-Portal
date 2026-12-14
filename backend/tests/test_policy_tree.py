@@ -240,3 +240,32 @@ def test_many_paths_are_decided_stepping_each_folder_they_share_once_and_nothing
     assert stepped["x.nii"] == 2 and stepped["s/"] == 2 and stepped["z.nii"] == 2
 
 
+
+
+@pytest.mark.xfail(strict=True, reason="A file's name is tried against every pattern held at its level, also "
+                                       "those that need another file ending: a check costs more the more "
+                                       "patterns a user holds")
+def test_a_name_is_tried_only_against_the_patterns_its_ending_allows(monkeypatch):
+    # "*.json" can't match "t1.nii": a pattern whose last characters fix a file ending is tried only on
+    # names with that ending, so 20 patterns for 20 endings cost a file one try, not 20 (AC-11)
+    module = importlib.import_module("core.utils.policy_tree")
+    compile_matcher, tried = module.name_matcher, []
+
+    def counting(part):
+        matcher = compile_matcher(part)
+        return lambda name: tried.append(part) or matcher(name)
+
+    monkeypatch.setattr(module, "name_matcher", counting)
+    endings = ["json", "tsv", "edf", "nii.gz", "txt", "csv", "mat", "h5", "png", "nii"]
+    tree = _tree([(f"b/**/*.{ending}", "read") for ending in endings] + [("b/**/sub-*", "read")])
+    assert tree.decide("b/f/t1.nii", "read")
+    assert sorted(tried) == ["*.nii", "sub-*", "sub-*"], tried
+    # The answers are those of every pattern tried: an ending the patterns don't fix, none, and two dots
+    assert tree.decide("b/f/sub-01", "read") and tree.decide("b/f/x.nii.gz", "read")
+    assert not tree.decide("b/f/README", "read") and not tree.decide("b/f/t1.NII", "read")
+    assert not tree.decide("b/f/nii", "read") and not tree.decide("b/f/x.gz.nii.bak", "read")
+    patterns = ["b/*.[nN]ii", "b/t1.*", "b/*.", "b/\\*.nii", "b/*.d/x?.nii"]
+    for path in ["b/t1.NII", "b/t1.bak", "b/t1.", "b/*.nii", "b/a.d/x1.nii"]:
+        assert _tree([(pattern, "read") for pattern in patterns]).decide(path, "read"), path
+    for path in ["b/t2.NIIx", "b/t2", "b/a.mii", "b/a.e/x1.nii", "b/a.d/x1.NII"]:
+        assert not _tree([(pattern, "read") for pattern in patterns]).decide(path, "read"), path
