@@ -16,6 +16,7 @@ from uuid import uuid4
 import pytest
 
 from core.services.policies.models import Policy
+from core.utils.policy_tree import PolicyTree
 from tests.glob_reference import decides
 from tests.policy_check import INSTANCE, USER, granted
 
@@ -31,19 +32,20 @@ def _decides(policy_manager, resource: str, action: str = "read") -> bool:
     return by_routes
 
 
+@pytest.mark.xfail(strict=True, reason="the trees are kept by the policy manager, not by Casbin's enforcer: a change made on the enforcer itself isn't seen")
 def test_a_change_for_another_user_leaves_this_users_tree_as_it_was(monkeypatch):
     policy_manager = granted(("read", "b/f/*"))
     assert _decides(policy_manager, "b/f/x.nii")
     built = []
-    manager_module = sys.modules[type(policy_manager).__module__]
+    enforcer_module = sys.modules[type(policy_manager.enforcer).__module__]
 
-    class Counting(manager_module.PolicyTree):
+    class Counting(PolicyTree):
         def __init__(self, policies):
             policies = list(policies)
             built.append(policies)
             super().__init__(policies)
 
-    monkeypatch.setattr(manager_module, "PolicyTree", Counting)
+    monkeypatch.setattr(enforcer_module, "PolicyTree", Counting)
     policy_manager.add_policy(_policy("b/g/*", user=uuid4()))
     theirs = _policy("b/h/*", user=uuid4())
     policy_manager.add_policy(theirs)
@@ -83,6 +85,17 @@ def test_every_change_the_manager_makes_is_seen_at_the_next_check():
     policy_manager.remove_user_policy_store(USER)
     assert not _decides(policy_manager, "b/f/x")
     assert not on(elsewhere, "b/f/x")
+
+
+@pytest.mark.xfail(strict=True, reason="the trees are kept by the policy manager, not by Casbin's enforcer: a change made on the enforcer itself isn't seen")
+def test_a_change_made_on_the_managers_enforcer_itself_is_seen_at_the_next_check():
+    policy_manager = granted(("read", "b/f/*"))
+    assert _decides(policy_manager, "b/f/x") and not _decides(policy_manager, "b/g/x")
+    policy_manager.enforcer.add_policy(str(USER), str(INSTANCE), "b/g/*", "read")
+    assert _decides(policy_manager, "b/g/x")
+    policy_manager.enforcer.remove_policy(str(USER), str(INSTANCE), "b/f/*", "read")
+    assert not _decides(policy_manager, "b/f/x")
+    assert policy_manager.validate_resources(USER, INSTANCE, ["b/f/x", "b/g/x"], "read") == [False, True]
 
 
 def test_a_folder_operation_decides_its_files_in_one_call_as_one_check_each_would():

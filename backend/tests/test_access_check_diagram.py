@@ -19,6 +19,7 @@ from casbin import Enforcer, persist
 
 from core.services.policies import PolicyManager
 from core.services.policies.models import Policy
+from core.utils.policy_tree import PolicyTree
 from tests.policy_check import INSTANCE, USER, granted
 
 DIAGRAMS = Path(__file__).resolve().parents[2] / "docs" / "diagrams"
@@ -203,32 +204,39 @@ def test_the_diagrams_name_only_methods_the_policy_manager_has():
                         assert hasattr(PolicyManager, function), f"{page.name}: {function}"
 
 
-def test_the_lifecycle_diagram_shows_when_a_users_tree_is_built_kept_and_dropped():
+@pytest.mark.xfail(strict=True, reason="the trees are kept by the policy manager, not by Casbin's enforcer: a change made on the enforcer itself isn't seen")
+def test_the_lifecycle_diagram_shows_when_a_users_tree_is_built_kept_and_dropped(monkeypatch):
     blocks = _blocks((DIAGRAMS / "sequence-access-check.md").read_text())
     (block,) = [block for block in blocks if block.startswith("%% check: tree-lifecycle\n")]
     shown = set(re.findall(r"^\s*(\S+)\s*-->\s*(\S+)\s*:", block, re.M))
-    key = (str(USER), str(INSTANCE))
+    enforcer_module = sys.modules[type(granted().enforcer).__module__]
+    built = []
 
-    def check():
+    class Counting(PolicyTree):
+        def __init__(self, policies):
+            built.append(1)
+            super().__init__(policies)
+
+    monkeypatch.setattr(enforcer_module, "PolicyTree", Counting)
+
+    def state_before_a_check():
+        """NoTree if the user's next check has to build their tree, Built if it uses the one kept."""
+        before = len(built)
         policy_manager.validate_policy(Policy(user_uuid=USER, instance_uuid=INSTANCE, resource="b/f/x", action="read"))
-
-    def state():
-        return "Built" if key in policy_manager._trees else "NoTree"
+        return "Built" if len(built) == before else "NoTree"
 
     # App starts: no tree
     policy_manager = granted(("read", "b/f/*"))
-    seen = {("[*]", state())}
-    # The first check builds it; another reuses the same one
-    before = state()
-    check()
-    seen.add((before, state()))
-    tree = policy_manager._trees[key]
-    check()
-    assert policy_manager._trees[key] is tree
-    seen.add((state(), state()))
-    # A change to the user's policies drops it
+    seen = {("[*]", state_before_a_check())}
+    # That first check built it; another uses the same one
+    seen.add(("NoTree", state_before_a_check()))
+    seen.add(("Built", state_before_a_check()))
+    # A change or reload that leaves the user's policies as they were keeps it
+    policy_manager.add_policy(Policy(user_uuid=uuid4(), instance_uuid=INSTANCE, resource="b/g/*", action="read"))
+    assert state_before_a_check() == "Built"
+    # A change to the user's policies: built again at their next check
     policy_manager.add_policy(Policy(user_uuid=USER, instance_uuid=INSTANCE, resource="b/g/*", action="read"))
-    seen.add(("Built", state()))
+    seen.add(("Built", state_before_a_check()))
     # A restart is a new manager: nothing kept
     seen.add(("Built", "[*]"))
     assert seen == shown
