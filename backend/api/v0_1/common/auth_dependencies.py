@@ -16,7 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 
 from core.services.injectors import get_policy_manager, get_user_manager
-from core.services.policies import CasbinPolicyManager
+from core.services.policies import PolicyManager
 from core.services.policies import Policy
 from core.services.users import AbstractUserManager
 
@@ -213,7 +213,7 @@ def require_policy_permission(action: str):
     """
     async def _require_policy(
         current_user: dict = Depends(get_current_user),
-        policy_manager: CasbinPolicyManager = Depends(get_policy_manager)
+        policy_manager: PolicyManager = Depends(get_policy_manager)
     ) -> dict:
         """
         Validates policy permission for the current user.
@@ -234,7 +234,7 @@ def create_policy_validator(
     instance_uuid: UUID, 
     resource: str, 
     action: str,
-    policy_manager: CasbinPolicyManager
+    policy_manager: PolicyManager
 ) -> bool:
     """
     Helper function to create and validate a policy.

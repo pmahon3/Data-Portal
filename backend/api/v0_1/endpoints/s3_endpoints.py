@@ -22,7 +22,7 @@ from api.v0_1.common.models import BundleCreateRequest, BundleCreateResponse, Bu
 from core.db.postgres.session import get_session
 from core.services.injectors import get_instance_manager, get_policy_manager, get_user_manager
 from core.services.instances import AbstractInstanceManager
-from core.services.policies import CasbinPolicyManager
+from core.services.policies import PolicyManager
 from core.services.policies import Policy
 from core.services.users import AbstractUserManager
 from core.services.filetree.models.file import File
@@ -200,14 +200,14 @@ class BundleStatusOut(BaseModel):
     result_url: str | None = Field(default=None, alias="resultUrl")
 
 #################################################################################### helper functions
-def policy_or_403(policy_manager: CasbinPolicyManager, policy: Policy) -> None:
+def policy_or_403(policy_manager: PolicyManager, policy: Policy) -> None:
     """Validate a policy and raise 403 if denied."""
     if not policy_manager.validate_policy(policy):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
 
 
 def keys_or_403(
-    policy_manager: CasbinPolicyManager,
+    policy_manager: PolicyManager,
     user_uuid,
     instance_uuid,
     bucket: str,
@@ -221,15 +221,10 @@ def keys_or_403(
     bulk operations (folder upload, folder delete) must check each key before acting on
     any of them. `labels` maps keys to the names shown in the error (e.g. upload paths).
     """
-    denied = [
-        key for key in keys
-        if not policy_manager.validate_policy(Policy(
-            user_uuid=user_uuid,
-            instance_uuid=instance_uuid,
-            resource=resource_for_key(bucket, key),
-            action=action,
-        ))
-    ]
+    decisions = policy_manager.validate_resources(
+        user_uuid, instance_uuid, [resource_for_key(bucket, key) for key in keys], action
+    )
+    denied = [key for key, allowed in zip(keys, decisions) if not allowed]
     if denied:
         shown = [(labels or {}).get(key, key) for key in denied]
         raise HTTPException(
@@ -303,7 +298,7 @@ async def get_root(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderOut:
     """Return the root folder for a bucket (creating it if needed)."""
@@ -324,7 +319,7 @@ async def list_children(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> ListChildrenOut:
     """List immediate child folders and files of a folder (non-recursive)."""
@@ -343,13 +338,12 @@ async def list_children(
 
     # The folder check doesn't cover everything in it: show each file the user may read, and each
     # subfolder they may read or that holds something they may read.
-    def readable(resource: str) -> bool:
-        return policy_manager.validate_policy(
-            Policy(user_uuid=user_uuid, instance_uuid=instance_uuid, resource=resource, action="read")
-        )
+    def readable(entries: list, resources: list[str]) -> list:
+        decisions = policy_manager.validate_resources(user_uuid, instance_uuid, resources, "read")
+        return [entry for entry, allowed in zip(entries, decisions) if allowed]
 
-    folders = [f for f in folders if readable(resource_for_folder(q.bucket, f.full_path))]
-    files = [x for x in files if readable(resource_for_key(q.bucket, x.key))]
+    folders = readable(folders, [resource_for_folder(q.bucket, f.full_path) for f in folders])
+    files = readable(files, [resource_for_key(q.bucket, x.key) for x in files])
 
     return {
         "folder_id": folder_id,
@@ -374,7 +368,7 @@ async def create_folder(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderOut:
     """Create a new subfolder under an existing parent folder."""
@@ -402,7 +396,7 @@ async def ensure_folder_path(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderOut:
     """Ensure a nested folder path exists under a parent (idempotent)."""
@@ -444,7 +438,7 @@ async def folder_upload_init(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderUploadInitOut:
     """Create folder/file metadata for a folder upload before bytes are uploaded."""
@@ -592,7 +586,7 @@ async def folder_upload_complete(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> FolderUploadCompleteOut:
     """Complete many folder-upload files after the browser uploads the bytes."""
@@ -710,7 +704,7 @@ async def upload_init(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> UploadInitOut:
     """Initiate a file upload — create a pending DB row and return a presigned upload URL."""
@@ -743,7 +737,7 @@ async def upload_complete(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> UploadCompleteOut:
     """Complete an upload — verify the S3 object exists, sync metadata, and mark ancestors complete."""
@@ -775,7 +769,7 @@ async def download_url(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> DownloadUrlOut:
     """Generate a presigned download URL for a file."""
@@ -802,7 +796,7 @@ async def delete_file(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> DeleteFileOut:
     """Delete a file from S3 and its DB row."""
@@ -852,7 +846,7 @@ async def delete_folder(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager),
 ) -> DeleteFolderOut:
     """Delete a folder subtree — remove all S3 objects under the prefix, then delete DB rows."""
@@ -921,7 +915,7 @@ async def create_asset_bundle(
     user: dict = Depends(decode_token),
     session: AsyncSession = Depends(get_session),
     user_manager: AbstractUserManager = Depends(get_user_manager),
-    policy_manager: CasbinPolicyManager = Depends(get_policy_manager),
+    policy_manager: PolicyManager = Depends(get_policy_manager),
     instance_manager: AbstractInstanceManager = Depends(get_instance_manager)
 ):
     """
@@ -1010,14 +1004,12 @@ async def create_asset_bundle(
                 files_to_bundle.setdefault(file.id, file)
 
     # Get presigned urls for each file
-    for file in files_to_bundle.values():
-        policy = Policy(
-            user_uuid=user_uuid,
-            instance_uuid=instance_uuid,
-            resource=resource_for_key(file.bucket, file.key),
-            action="read"
-        )
-        if not policy_manager.validate_policy(policy):
+    bundled = list(files_to_bundle.values())
+    readable = policy_manager.validate_resources(
+        user_uuid, instance_uuid, [resource_for_key(file.bucket, file.key) for file in bundled], "read"
+    )
+    for file, allowed in zip(bundled, readable):
+        if not allowed:
             if file.id in explicit_file_ids:
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied by policy")
             continue

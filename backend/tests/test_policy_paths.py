@@ -21,7 +21,7 @@ import pytest
 from casbin.model import Model
 from casbin.persist.adapter import load_policy_line
 
-from core.utils.policy_paths import covers
+from glob_reference import covers
 from policy_check import MODEL, create, new_manager
 
 

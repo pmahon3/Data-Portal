@@ -1,4 +1,5 @@
 import os
+import threading
 from uuid import UUID
 
 from casbin import Enforcer
@@ -7,17 +8,22 @@ import casbin.util
 
 from core.db import get_mongo_database
 from core.services.policies.models import Policy, Agreement
-from core.utils.policy_paths import covers, is_safe_request_path
+from core.utils.policy_tree import PolicyTree, Lister
+from core.utils.policy_paths import is_safe_request_path
 
 
-class CasbinPolicyManager:
+class PolicyManager:
     """
     PolicyManager:
 
-    Class that provides methods for managing user policies and permissions.
+    Class that provides methods for managing user policies and permissions. Casbin loads and saves the
+    policies (through the casbin-pymongo adapter); decisions come from each user's policy tree
+    (core/utils/policy_tree.py), not from Casbin's matcher.
 
     Attributes:
-        enforcer (Enforcer): An instance of the Enforcer class for enforcing access control policies. Uses casbin-pymongo adapter
+        enforcer (Enforcer): Casbin's enforcer, holding the policies. Change them through this manager's
+            methods, which drop the trees a change touches; a change made on the enforcer itself isn't
+            seen by a tree already built.
         _actions (list): A list of actions that can be performed on resources.
     """
 
@@ -37,9 +43,12 @@ class CasbinPolicyManager:
 
         # Pass the adapter to the Enforcer so it owns policy persistence
         self.enforcer = Enforcer(os.environ['ENFORCER_MODEL'], adapter, enable_log=False)
-        # model.conf's matcher calls covers(): without it every check raises
-        self.enforcer.add_function("covers", covers)
         self.enforcer.enable_auto_save(True)
+        # Decisions are made from each user's policy tree on each storage instance, built from the
+        # enforcer's policies at their first check and dropped when their policies change. Read, built and
+        # dropped under the lock.
+        self._trees: dict = {}
+        self._trees_lock = threading.Lock()
         self._actions = ['read', 'write', 'share']
 
     @property
@@ -132,7 +141,10 @@ class CasbinPolicyManager:
         action = policy.action
 
         filter_ = (user_uuid, instance_uuid, resource, action)
-        result = self.enforcer.add_policy(*filter_)
+        try:
+            result = self.enforcer.add_policy(*filter_)
+        finally:
+            self._changed((user_uuid, instance_uuid))
         if result:
             return True
         elif self.enforcer.has_policy(*filter_):
@@ -165,7 +177,10 @@ class CasbinPolicyManager:
         action = policy.action
 
         filter_ = (user_uuid, instance_uid, resource, action)
-        result = self.enforcer.remove_filtered_policy(0, *filter_)
+        try:
+            result = self.enforcer.remove_filtered_policy(0, *filter_)
+        finally:
+            self._changed((user_uuid, instance_uid))
         if result:
             return True
         else:
@@ -187,7 +202,11 @@ class CasbinPolicyManager:
         """
         Remove all policies belonging to ``user_uuid`` from MongoDB.
         """
-        self.enforcer.remove_filtered_policy(0, user_uuid.__str__())
+        try:
+            self.enforcer.remove_filtered_policy(0, user_uuid.__str__())
+        finally:
+            # On every storage instance: every tree is dropped
+            self._changed(None)
         return True
 
     def validate_policy(self, policy: Policy) -> bool:
@@ -202,42 +221,76 @@ class CasbinPolicyManager:
 
         if not is_safe_request_path(resource):
             return False
-        return self.enforcer.enforce(user_uuid, instance_uuid, resource, action)
+        # Decided from the user's policy tree, not every stored policy (AC-11)
+        return self._tree(user_uuid, instance_uuid).decide(resource, action)
 
-    def get_allowed_actions(
+    def _stored(self) -> list[list[str]]:
+        """
+        Return a copy of the enforcer's stored policies, taken in one step: Casbin hands out the list it
+        changes in place, and a policy removed while that list is read one by one shifts the rest, so the
+        reader would skip one.
+        """
+        return self.enforcer.get_policy().copy()
+
+    def validate_resources(
         self,
-        user_uuid: UUID,
-        instance_uuid: UUID,
-        resource: str,
-        actions_to_check: list[str] | None = None,
-    ) -> list[str]:
+        user_uuid: UUID | str,
+        instance_uuid: UUID | str,
+        resources: list[str],
+        action: str,
+    ) -> list[bool]:
         """
-        Given this user and resource, return what actions they are allowed
-        """
-        if actions_to_check is None:
-            actions_to_check = self._actions
-            
-        user_uuid_str = str(user_uuid)
-        instance_uuid_str = str(instance_uuid)
-        
-        # Get all policies for the user and instance
-        policies = self.enforcer.get_filtered_policy(0, user_uuid_str, instance_uuid_str)
-        
-        allowed_actions = set()
-        if not is_safe_request_path(resource):
-            return []
+        Return validate_policy's answer for each resource, for one user, storage instance and action: the
+        storage routes' check on every file a folder operation touches, with the user and instance read,
+        and their tree found, once for all of them rather than once per file.
 
-        for p in policies:
-            p_sub, p_dom, p_obj, p_act = p[0], p[1], p[2], p[3]
-            
-            # The rule model.conf's matcher calls
-            if covers(resource, p_obj):
-                # The policy's action, or every action for "*"
-                for action in actions_to_check:
-                    if p_act in (action, "*"):
-                        allowed_actions.add(action)
-                        
-        return list(allowed_actions)
+        Example: (user, instance, ["b/f/a.nii", "b/g/a.nii"], "read") with only "b/f/*" held -> [True, False]
+        """
+        # As a Policy reads them, so the same user and instance are looked up as validate_policy's
+        tree = self._tree(str(UUID(str(user_uuid))), str(UUID(str(instance_uuid))))
+        decided = tree.decide_all(resources, action)
+        return [is_safe_request_path(resource) and allowed for resource, allowed in zip(resources, decided)]
+
+    def _changed(self, touched: tuple[str, str] | None) -> None:
+        """
+        Drop the tree of one user on one storage instance (None: every tree) after a change to their
+        policies, so it's built again from what's stored at their next check.
+        """
+        with self._trees_lock:
+            if touched is None:
+                self._trees = {}
+            else:
+                self._trees.pop(touched, None)
+
+    def _tree(self, user_uuid: str, instance_uuid: str) -> PolicyTree:
+        """
+        Return a user's policy tree on a storage instance, built from their stored policies at their first
+        check and kept until one of them changes.
+        """
+        key = (user_uuid, instance_uuid)
+        tree = self._trees.get(key)
+        if tree is not None:
+            return tree
+        # Read and built under the lock, which a change takes once the enforcer has it: a tree built from
+        # what was read before the change is dropped by it, and one built after reads it
+        with self._trees_lock:
+            tree = self._trees.get(key)
+            if tree is None:
+                tree = PolicyTree([(p_obj, p_act) for p_sub, p_dom, p_obj, p_act, *_ in self._stored()
+                                   if p_sub == user_uuid and p_dom == instance_uuid])
+                self._trees[key] = tree
+            return tree
+
+    def lister(self, user_uuid: UUID | str, instance_uuid: UUID | str, actions: list[str] | None = None) -> Lister:
+        """
+        Return the actions allowed on each path, for one user and storage instance, path after path: each
+        folder's state is kept, so a path in a folder decided before costs one step (the file tree's
+        listings). It answers from the policies as they are when it's made.
+
+        Example: lister(user, instance, ["read"]).allowed_actions("b/f/x.nii") -> ["read"] with "b/f/*" held
+        """
+        tree = self._tree(str(UUID(str(user_uuid))), str(UUID(str(instance_uuid))))
+        return Lister(tree, self._actions if actions is None else actions)
 
     def create_agreement(self, agreement: Agreement) -> bool:
         """

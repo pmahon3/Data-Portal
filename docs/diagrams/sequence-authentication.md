@@ -86,9 +86,6 @@ sequenceDiagram
     Backend->>Backend: Extract Roles<br/>(realm_access.roles)
 
     alt Has Admin Role
-        Backend->>Casbin: Check Policy<br/>(user_id, admin, create_user)
-        Casbin->>Backend: ALLOW
-
         Backend->>Keycloak: Admin API Call<br/>Create User
         Keycloak->>Backend: User Created<br/>{user_id, email}
 
@@ -99,8 +96,6 @@ sequenceDiagram
         Frontend->>Admin: Success Message
 
     else No Admin Role
-        Backend->>Casbin: Check Policy
-        Casbin->>Backend: DENY
         Backend->>Frontend: 403 Forbidden<br/>Insufficient permissions
         Frontend->>Admin: Error Message
     end
@@ -154,8 +149,7 @@ sequenceDiagram
     Admin->>Backend: POST /api/admin/user/<br/>{username, email, password}
 
     Backend->>Backend: Validate Admin Token
-    Backend->>Casbin: Check admin permission
-    Casbin->>Backend: ALLOW
+    Backend->>Backend: require_admin<br/>(Keycloak realm roles)
 
     Backend->>Keycloak: POST /admin/realms/{realm}/users<br/>{username, email, enabled: true}
     Keycloak->>Keycloak: Create User Account

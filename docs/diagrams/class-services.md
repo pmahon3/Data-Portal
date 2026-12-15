@@ -195,9 +195,10 @@ Note: Agreement functionality is currently defined but not yet implemented.
 
 ```mermaid
 classDiagram
-    class CasbinPolicyManager {
-        -enforcer: casbin.Enforcer
+    class PolicyManager {
+        -enforcer: Enforcer
         -_actions: list
+        -_trees: per user and instance, built at the first check
         +actions : list
         +get_user_policies(user_uuid) list~Policy~
         +get_instance_policies(instance_uuid) list~Policy~
@@ -208,7 +209,8 @@ classDiagram
         +remove_policies(policies) bool
         +remove_user_policy_store(user_uuid) bool
         +validate_policy(policy) bool
-        +get_allowed_actions(user_uuid, instance_uuid, resource, actions) list~str~
+        +validate_resources(user_uuid, instance_uuid, resources, action) list~bool~
+        +lister(user_uuid, instance_uuid, actions) Lister
         +create_agreement(agreement) bool
         +remove_agreement(agreement) bool
     }
@@ -232,13 +234,28 @@ classDiagram
         <<external casbin>>
     }
 
+    class PolicyTree {
+        +start(action) State
+        +step(state, name) State
+        +allowed(state) bool
+        +decide(path, action) bool
+        +decide_all(paths, action) list~bool~
+    }
+
+    class Lister {
+        +allowed_actions(resource, actions) list~str~
+    }
+
     class MongoAdapter {
         <<external casbin-pymongo-adapter>>
     }
 
-    CasbinPolicyManager o-- Enforcer : evaluates policies with
+    PolicyManager o-- Enforcer : loads and saves policies with
+    PolicyManager o-- PolicyTree : decides with, one per user and instance
+    PolicyManager ..> Lister : makes, one per file tree request
+    Lister o-- PolicyTree : steps through
     Enforcer o-- MongoAdapter : persists through
-    CasbinPolicyManager ..> Policy : manages
+    PolicyManager ..> Policy : manages
     Agreement *-- Policy : contains
 ```
 

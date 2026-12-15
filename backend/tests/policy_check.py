@@ -4,7 +4,7 @@ Saving and deciding policies the way the backend does, with policies held in mem
 
 A policy is saved through the create-policy endpoint with stand-in managers, so it goes through
 whatever checks a new policy gets. Requests are then decided by the policy manager's own checks,
-validate_policy (storage routes) and get_allowed_actions (the file tree), which must agree. The policy manager is built
+validate_policy (storage routes) and lister (the file tree), which must agree. The policy manager is built
 by its own constructor from model.conf, with a stand-in for the MongoDB policy store. No database,
 Keycloak or storage needed.
 """
@@ -24,7 +24,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:
 
 from api.v0_1.common.models import AddPolicyRequest  # noqa: E402
 from api.v0_1.endpoints import policies as endpoint  # noqa: E402
-from core.services.policies.casbin.CasbinPolicyManager import CasbinPolicyManager  # noqa: E402
+from core.services.policies.PolicyManager import PolicyManager  # noqa: E402
 from core.services.policies.models import Policy  # noqa: E402
 
 MODEL = Path(__file__).resolve().parents[1] / "core" / "services" / "policies" / "casbin" / "model.conf"
@@ -89,9 +89,9 @@ class _NoStore(persist.Adapter):
         return True
 
 
-def new_manager() -> CasbinPolicyManager:
+def new_manager() -> PolicyManager:
     """The policy manager as the application builds it, with policies held in memory."""
-    manager_module = sys.modules[CasbinPolicyManager.__module__]
+    manager_module = sys.modules[PolicyManager.__module__]
     names = {"get_mongo_database": lambda: SimpleNamespace(client=None, name="test"), "Adapter": _NoStore}
     before = {name: getattr(manager_module, name) for name in names}
     model_before = os.environ.get("ENFORCER_MODEL")
@@ -99,7 +99,7 @@ def new_manager() -> CasbinPolicyManager:
         setattr(manager_module, name, stand_in)
     os.environ["ENFORCER_MODEL"] = str(MODEL)
     try:
-        policy_manager = CasbinPolicyManager()
+        policy_manager = PolicyManager()
     finally:
         for name, original in before.items():
             setattr(manager_module, name, original)
@@ -111,22 +111,21 @@ def new_manager() -> CasbinPolicyManager:
     return policy_manager
 
 
-def manager(resources: list[str], action: str = "read") -> CasbinPolicyManager:
+def manager(resources: list[str], action: str = "read") -> PolicyManager:
     """The policy manager with these policies saved for USER; any the endpoint refuses aren't stored."""
     policy_manager = new_manager()
     for resource in resources:
         saved = create(resource, action)
         if isinstance(saved, Policy):
-            policy_manager.enforcer.add_policy(str(saved.user_uuid), str(saved.instance_uuid), saved.resource,
-                                               saved.action)
+            policy_manager.add_policy(saved)
     return policy_manager
 
 
-def granted(*grants: tuple[str, str]) -> CasbinPolicyManager:
+def granted(*grants: tuple[str, str]) -> PolicyManager:
     """The policy manager with (action, path) stored for USER as written, without the save check."""
     policy_manager = new_manager()
     for action, resource in grants:
-        policy_manager.enforcer.add_policy(str(USER), str(INSTANCE), resource, action)
+        policy_manager.add_policy(Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=resource, action=action))
     return policy_manager
 
 
@@ -136,6 +135,6 @@ def allowed(resources: list[str], request: str, action: str = "read", policy_act
     policy_manager = manager(resources, policy_action)
     policy = Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=request, action=action)
     by_routes = policy_manager.validate_policy(policy)
-    by_tree = action in policy_manager.get_allowed_actions(USER, INSTANCE, request, [action])
+    by_tree = action in policy_manager.lister(USER, INSTANCE, [action]).allowed_actions(request)
     assert by_routes is by_tree, f"storage routes say {by_routes}, the file tree says {by_tree}"
     return by_routes
