@@ -17,8 +17,6 @@ from casbin import persist
 from tests.glob_reference import decides
 from tests.policy_check import MODEL
 
-pytestmark = pytest.mark.xfail(strict=True, reason="Casbin's enforcer doesn't decide from the policy tree: the policy manager keeps the trees")
-
 ALICE, BOB, QA = "alice", "bob", "qa"
 
 

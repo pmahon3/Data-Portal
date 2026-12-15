@@ -32,7 +32,6 @@ def _decides(policy_manager, resource: str, action: str = "read") -> bool:
     return by_routes
 
 
-@pytest.mark.xfail(strict=True, reason="the trees are kept by the policy manager, not by Casbin's enforcer: a change made on the enforcer itself isn't seen")
 def test_a_change_for_another_user_leaves_this_users_tree_as_it_was(monkeypatch):
     policy_manager = granted(("read", "b/f/*"))
     assert _decides(policy_manager, "b/f/x.nii")
@@ -87,7 +86,6 @@ def test_every_change_the_manager_makes_is_seen_at_the_next_check():
     assert not on(elsewhere, "b/f/x")
 
 
-@pytest.mark.xfail(strict=True, reason="the trees are kept by the policy manager, not by Casbin's enforcer: a change made on the enforcer itself isn't seen")
 def test_a_change_made_on_the_managers_enforcer_itself_is_seen_at_the_next_check():
     policy_manager = granted(("read", "b/f/*"))
     assert _decides(policy_manager, "b/f/x") and not _decides(policy_manager, "b/g/x")

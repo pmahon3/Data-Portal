@@ -196,9 +196,8 @@ Note: Agreement functionality is currently defined but not yet implemented.
 ```mermaid
 classDiagram
     class PolicyManager {
-        -enforcer: Enforcer
+        -enforcer: TreeEnforcer
         -_actions: list
-        -_trees: per user and instance, built at the first check
         +actions : list
         +get_user_policies(user_uuid) list~Policy~
         +get_instance_policies(instance_uuid) list~Policy~
@@ -234,6 +233,12 @@ classDiagram
         <<external casbin>>
     }
 
+    class TreeEnforcer {
+        +user_policies(sub, dom) PolicyTree
+        +enforce(sub, dom, obj, act) bool
+        +enforce_ex(sub, dom, obj, act) tuple
+    }
+
     class PolicyTree {
         +start(action) State
         +step(state, name) State
@@ -250,8 +255,9 @@ classDiagram
         <<external casbin-pymongo-adapter>>
     }
 
-    PolicyManager o-- Enforcer : loads and saves policies with
-    PolicyManager o-- PolicyTree : decides with, one per user and instance
+    Enforcer <|-- TreeEnforcer
+    PolicyManager o-- TreeEnforcer : loads, saves and decides with
+    TreeEnforcer o-- PolicyTree : decides with, one per user and instance
     PolicyManager ..> Lister : makes, one per file tree request
     Lister o-- PolicyTree : steps through
     Enforcer o-- MongoAdapter : persists through

@@ -44,15 +44,16 @@ in one step from its folder.
 sequenceDiagram
     participant E as Endpoint
     participant PM as PolicyManager
+    participant CE as Casbin Enforcer
     participant PT as PolicyTree
 
     E->>PM: validate_policy(policy), validate_resources(paths) or lister(actions)
-    PM->>PM: _tree(user, instance)
+    PM->>CE: enforce(user, instance, path, action) or user_policies(user, instance)
     opt no tree yet, or the user's policies changed
-        PM->>PT: PolicyTree(the user's policies)
+        CE->>PT: PolicyTree(the user's policies)
     end
     alt one path
-        PM->>PT: decide(path, action)
+        CE->>PT: decide(path, action)
     else many paths
         PM->>PT: decide_all(paths, action)
     else file tree
@@ -67,17 +68,22 @@ costs one step per child. `backend/tests/test_policy_manager_trees.py` times the
 
 ## When a user's tree exists
 
-Trees are built on demand, not at startup or when a policy is saved. A user's tree is built from their
-policies in Casbin's copy at their first check, kept for their later checks, and dropped when one of
-their policies changes. A run of changes with no check between them costs one build, at the next check.
+Trees are built on demand, not at startup or when a policy is saved. Casbin's enforcer
+(`core/services/policies/casbin/tree_enforcer.py`) builds a user's tree from their policies in its copy
+at their first check and keeps it for their later checks. A change that names its policies (add, remove,
+update, a removal filtered by user and instance, which is how the policy manager removes one) touches only
+the users named: each reads their policies again at their next check, and nobody else's checks are
+slowed. After a reload, or a removal filtered some other way, the first check groups the stored policies
+by user once. Either way a user's tree is built again only if their policies differ from those
+it was built from, and a run of changes with no check between them costs one build, at the next check.
 
 ```mermaid
 %% check: tree-lifecycle
 stateDiagram-v2
     [*] --> NoTree: app starts
     NoTree --> Built: the user's first check
-    Built --> Built: another check reuses it
-    Built --> NoTree: one of the user's policies changes
+    Built --> Built: another check, or a change or reload that leaves the user's policies the same
+    Built --> NoTree: one of the user's policies changes, here or in a reload
     Built --> [*]: app restarts
 ```
 
@@ -96,8 +102,10 @@ sequenceDiagram
 
     E->>PM: add_policy(policy) or remove_policy(policy)
     PM->>CE: add_policy(...) or remove_filtered_policy(...), saved to MongoDB
-    PM->>PM: _changed((user, instance)): drop that user's tree
+    CE->>CE: _changed(): the change is noted
 ```
 
-The next check for that user builds their tree again. A change written straight to MongoDB, or by
-another backend process, isn't seen until restart.
+The next check for that user builds their tree again. The enforcer notes every change made through
+Casbin, whoever makes it, and a reload (`load_policy`) the same way: a Casbin watcher whose callback is
+`load_policy` brings in another backend process's changes. No watcher is set up yet, so until one is, a
+change written straight to MongoDB or by another process isn't seen until restart.

@@ -1,14 +1,13 @@
 import os
-import threading
 from uuid import UUID
 
-from casbin import Enforcer
 from casbin_pymongo_adapter import Adapter
 import casbin.util
 
 from core.db import get_mongo_database
 from core.services.policies.models import Policy, Agreement
-from core.utils.policy_tree import PolicyTree, Lister
+from core.services.policies.casbin.tree_enforcer import TreeEnforcer
+from core.utils.policy_tree import Lister
 from core.utils.policy_paths import is_safe_request_path
 
 
@@ -17,13 +16,12 @@ class PolicyManager:
     PolicyManager:
 
     Class that provides methods for managing user policies and permissions. Casbin loads and saves the
-    policies (through the casbin-pymongo adapter); decisions come from each user's policy tree
+    policies (through the casbin-pymongo adapter); its enforcer decides from each user's policy tree
     (core/utils/policy_tree.py), not from Casbin's matcher.
 
     Attributes:
-        enforcer (Enforcer): Casbin's enforcer, holding the policies. Change them through this manager's
-            methods, which drop the trees a change touches; a change made on the enforcer itself isn't
-            seen by a tree already built.
+        enforcer (TreeEnforcer): Casbin's enforcer, holding the policies and each user's tree. A change
+            made through it, by this manager or any other caller, is seen at the next check.
         _actions (list): A list of actions that can be performed on resources.
     """
 
@@ -42,13 +40,8 @@ class PolicyManager:
         adapter = Adapter(client=database.client, db_name=database.name)
 
         # Pass the adapter to the Enforcer so it owns policy persistence
-        self.enforcer = Enforcer(os.environ['ENFORCER_MODEL'], adapter, enable_log=False)
+        self.enforcer = TreeEnforcer(os.environ['ENFORCER_MODEL'], adapter, enable_log=False)
         self.enforcer.enable_auto_save(True)
-        # Decisions are made from each user's policy tree on each storage instance, built from the
-        # enforcer's policies at their first check and dropped when their policies change. Read, built and
-        # dropped under the lock.
-        self._trees: dict = {}
-        self._trees_lock = threading.Lock()
         self._actions = ['read', 'write', 'share']
 
     @property
@@ -141,10 +134,7 @@ class PolicyManager:
         action = policy.action
 
         filter_ = (user_uuid, instance_uuid, resource, action)
-        try:
-            result = self.enforcer.add_policy(*filter_)
-        finally:
-            self._changed((user_uuid, instance_uuid))
+        result = self.enforcer.add_policy(*filter_)
         if result:
             return True
         elif self.enforcer.has_policy(*filter_):
@@ -177,10 +167,7 @@ class PolicyManager:
         action = policy.action
 
         filter_ = (user_uuid, instance_uid, resource, action)
-        try:
-            result = self.enforcer.remove_filtered_policy(0, *filter_)
-        finally:
-            self._changed((user_uuid, instance_uid))
+        result = self.enforcer.remove_filtered_policy(0, *filter_)
         if result:
             return True
         else:
@@ -202,11 +189,7 @@ class PolicyManager:
         """
         Remove all policies belonging to ``user_uuid`` from MongoDB.
         """
-        try:
-            self.enforcer.remove_filtered_policy(0, user_uuid.__str__())
-        finally:
-            # On every storage instance: every tree is dropped
-            self._changed(None)
+        self.enforcer.remove_filtered_policy(0, user_uuid.__str__())
         return True
 
     def validate_policy(self, policy: Policy) -> bool:
@@ -222,15 +205,7 @@ class PolicyManager:
         if not is_safe_request_path(resource):
             return False
         # Decided from the user's policy tree, not every stored policy (AC-11)
-        return self._tree(user_uuid, instance_uuid).decide(resource, action)
-
-    def _stored(self) -> list[list[str]]:
-        """
-        Return a copy of the enforcer's stored policies, taken in one step: Casbin hands out the list it
-        changes in place, and a policy removed while that list is read one by one shifts the rest, so the
-        reader would skip one.
-        """
-        return self.enforcer.get_policy().copy()
+        return self.enforcer.enforce(user_uuid, instance_uuid, resource, action)
 
     def validate_resources(
         self,
@@ -247,39 +222,9 @@ class PolicyManager:
         Example: (user, instance, ["b/f/a.nii", "b/g/a.nii"], "read") with only "b/f/*" held -> [True, False]
         """
         # As a Policy reads them, so the same user and instance are looked up as validate_policy's
-        tree = self._tree(str(UUID(str(user_uuid))), str(UUID(str(instance_uuid))))
+        tree = self.enforcer.user_policies(str(UUID(str(user_uuid))), str(UUID(str(instance_uuid))))
         decided = tree.decide_all(resources, action)
         return [is_safe_request_path(resource) and allowed for resource, allowed in zip(resources, decided)]
-
-    def _changed(self, touched: tuple[str, str] | None) -> None:
-        """
-        Drop the tree of one user on one storage instance (None: every tree) after a change to their
-        policies, so it's built again from what's stored at their next check.
-        """
-        with self._trees_lock:
-            if touched is None:
-                self._trees = {}
-            else:
-                self._trees.pop(touched, None)
-
-    def _tree(self, user_uuid: str, instance_uuid: str) -> PolicyTree:
-        """
-        Return a user's policy tree on a storage instance, built from their stored policies at their first
-        check and kept until one of them changes.
-        """
-        key = (user_uuid, instance_uuid)
-        tree = self._trees.get(key)
-        if tree is not None:
-            return tree
-        # Read and built under the lock, which a change takes once the enforcer has it: a tree built from
-        # what was read before the change is dropped by it, and one built after reads it
-        with self._trees_lock:
-            tree = self._trees.get(key)
-            if tree is None:
-                tree = PolicyTree([(p_obj, p_act) for p_sub, p_dom, p_obj, p_act, *_ in self._stored()
-                                   if p_sub == user_uuid and p_dom == instance_uuid])
-                self._trees[key] = tree
-            return tree
 
     def lister(self, user_uuid: UUID | str, instance_uuid: UUID | str, actions: list[str] | None = None) -> Lister:
         """
@@ -289,7 +234,7 @@ class PolicyManager:
 
         Example: lister(user, instance, ["read"]).allowed_actions("b/f/x.nii") -> ["read"] with "b/f/*" held
         """
-        tree = self._tree(str(UUID(str(user_uuid))), str(UUID(str(instance_uuid))))
+        tree = self.enforcer.user_policies(str(UUID(str(user_uuid))), str(UUID(str(instance_uuid))))
         return Lister(tree, self._actions if actions is None else actions)
 
     def create_agreement(self, agreement: Agreement) -> bool:

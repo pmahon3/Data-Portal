@@ -204,7 +204,6 @@ def test_the_diagrams_name_only_methods_the_policy_manager_has():
                         assert hasattr(PolicyManager, function), f"{page.name}: {function}"
 
 
-@pytest.mark.xfail(strict=True, reason="the trees are kept by the policy manager, not by Casbin's enforcer: a change made on the enforcer itself isn't seen")
 def test_the_lifecycle_diagram_shows_when_a_users_tree_is_built_kept_and_dropped(monkeypatch):
     blocks = _blocks((DIAGRAMS / "sequence-access-check.md").read_text())
     (block,) = [block for block in blocks if block.startswith("%% check: tree-lifecycle\n")]
