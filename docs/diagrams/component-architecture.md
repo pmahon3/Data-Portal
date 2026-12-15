@@ -6,8 +6,9 @@
 
 High-level view of the AMS Data Portal components and their relationships.
 The frontend communicates with the backend via REST APIs secured by Bearer tokens;
-the backend delegates authentication to Keycloak and decides access in its policy manager, from
-each user's policy tree; Casbin loads and saves the policies through a MongoDB adapter.
+the backend delegates authentication to Keycloak and decides access through its policy manager, which asks
+Casbin's enforcer; the enforcer loads and saves the policies through a MongoDB adapter and decides from
+each user's policy tree.
 
 ```mermaid
 graph TB
@@ -25,7 +26,7 @@ graph TB
 
         subgraph "Core Components"
             Auth[Authentication<br/>Module]
-            Policy[Policy Manager<br/>each user's policy tree]
+            Policy[Policy Manager<br/>Casbin's enforcer, deciding from<br/>each user's policy tree]
             Instance[Instance Manager]
             Storage[Storage Agents]
         end
@@ -111,44 +112,59 @@ graph LR
 
 ## Policy Management Architecture
 
-Casbin loads and saves the policies; the policy manager decides each access from the policy tree of the
-user's policies, built at the user's first check and dropped when the manager changes one of their policies. Sequence: [Access Check Sequences](./sequence-access-check.md).
+Casbin's enforcer is extended as `TreeEnforcer`. Casbin's own part is unchanged: it loads the policies
+from MongoDB, holds them, and saves each change. The extension replaces only the decision: `enforce` reads
+the user's policy tree, and Casbin's matcher is never run. The enforcer builds a user's tree at their first
+check, keeps it, and builds it again only when their policies have changed. A check of many paths and the
+file tree take the user's tree from the enforcer and walk it in the policy manager. Sequence:
+[Access Check Sequences](./sequence-access-check.md).
 
 ```mermaid
 graph TB
-    subgraph "Policy Layer"
-        CasbinEnforcer[Enforcer<br/>Casbin, holding the policies]
-        PolicyTree[PolicyTree<br/>per user and instance]
-    end
-
-    subgraph "Policy Manager"
-        PolicyMgr[Policy Manager]
-    end
-
-    subgraph "External Services"
-        PolicyStore[(MongoDB<br/>Policy Store)]
-    end
-
     subgraph "Access Control"
         CheckAccess[Check Access]
         GrantAccess[Grant Access]
         RevokeAccess[Revoke Access]
     end
 
-    PolicyMgr --> CasbinEnforcer
-    CasbinEnforcer --> PolicyStore
-    PolicyMgr --> PolicyTree
-    CasbinEnforcer -.->|a user's policies, at their first check after a change| PolicyTree
+    subgraph "Policy Manager"
+        PolicyMgr[Policy Manager]
+        Lister[Lister<br/>one per file tree request]
+    end
 
-    CheckAccess --> PolicyTree
-    GrantAccess --> PolicyMgr
-    RevokeAccess --> PolicyMgr
+    subgraph "TreeEnforcer, extending Casbin's Enforcer"
+        CasbinStore[Casbin's part<br/>loads, holds and saves the policies]
+        Decide[enforce and user_policies<br/>our part]
+        PolicyTree[PolicyTree<br/>per user and instance]
+    end
+
+    subgraph "External Services"
+        PolicyStore[(MongoDB<br/>Policy Store)]
+        TreeDB[(PostgreSQL<br/>folders and files)]
+    end
 
     BackendAPI[Backend API] --> CheckAccess
     AdminAPI[Admin API] --> GrantAccess
     AdminAPI --> RevokeAccess
 
-    style CasbinEnforcer fill:#FFD700
+    CheckAccess --> PolicyMgr
+    GrantAccess --> PolicyMgr
+    RevokeAccess --> PolicyMgr
+
+    PolicyMgr -->|one path: enforce| Decide
+    PolicyMgr -.->|many paths or a file tree:<br/>user_policies, then walks the tree| Decide
+    Decide -->|builds, keeps and decides from| PolicyTree
+    PolicyMgr -.->|makes| Lister
+    Lister -.->|one step per child| PolicyTree
+    TreeDB -.->|the rows a file tree shows| Lister
+
+    PolicyMgr -->|add, remove| CasbinStore
+    CasbinStore --> PolicyStore
+    CasbinStore -.->|every change is noted, and the user's policies<br/>are read again at their next check| Decide
+
+    style CasbinStore fill:#FFD700
+    style Decide fill:#FFD700
+    style PolicyTree fill:#FFD700
     style PolicyMgr fill:#4A90E2
 ```
 

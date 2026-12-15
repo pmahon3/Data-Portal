@@ -191,6 +191,9 @@ classDiagram
 
 Provides a service layer for the CRUD lifecycle of policies and agreements. 
 Persistence is managed via a MongoDB Casbin adapter.
+Decisions are made by `TreeEnforcer`, which extends Casbin's enforcer: it hands out each user's policies
+as a `PolicyTree` and decides from it. The policy manager calls `enforce` for one path, and takes the
+tree itself (`user_policies`) for many paths and for the file tree's `Lister`.
 Note: Agreement functionality is currently defined but not yet implemented.
 
 ```mermaid
@@ -258,6 +261,7 @@ classDiagram
     Enforcer <|-- TreeEnforcer
     PolicyManager o-- TreeEnforcer : loads, saves and decides with
     TreeEnforcer o-- PolicyTree : decides with, one per user and instance
+    PolicyManager ..> PolicyTree : takes from the enforcer, for many paths
     PolicyManager ..> Lister : makes, one per file tree request
     Lister o-- PolicyTree : steps through
     Enforcer o-- MongoAdapter : persists through

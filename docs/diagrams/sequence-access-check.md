@@ -1,7 +1,10 @@
 # Access Check Sequences
 
-The policy manager decides each request from the user's policy tree on that storage instance
-(`core/utils/policy_tree.py`). Casbin only loads the policies from MongoDB at startup and saves changes.
+Casbin's enforcer, extended as `TreeEnforcer` (`core/services/policies/casbin/tree_enforcer.py`), decides
+each request from the user's policy tree on that storage instance (`core/utils/policy_tree.py`). Casbin
+still loads the policies from MongoDB at startup, holds them and saves changes; its own matcher is never
+run. The policy manager asks the enforcer: for one path it calls `enforce`, and for many paths or a file
+tree it takes the user's tree from the enforcer (`user_policies`) and walks it.
 `backend/tests/test_access_check_diagram.py` runs each flow below and fails if the diagram and the
 code's calls disagree.
 
