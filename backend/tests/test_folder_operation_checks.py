@@ -135,6 +135,11 @@ def test_write_on_one_file_does_not_allow_replacing_others_by_folder_upload(agen
     assert refused.value.status_code == 403 and agent.write_links == []
 
 
+def test_delete_on_a_folder_deletes_everything_in_it(agent, monkeypatch):
+    delete(agent, monkeypatch, ("delete", "bucket/del/.*"), "/del/", ["del/one.nii", "del/two.nii"])
+    assert sorted(agent.deleted) == ["bucket/del/one.nii", "bucket/del/two.nii"]
+
+
 @pytest.mark.xfail(strict=True, raises=HTTPException, reason="folder delete checks the folder, not the files in it")
 def test_delete_on_every_file_in_a_folder_deletes_it(agent, monkeypatch):
     delete(agent, monkeypatch, ("delete", "bucket/del/.+"), "/del/", ["del/one.nii", "del/two.nii"])
