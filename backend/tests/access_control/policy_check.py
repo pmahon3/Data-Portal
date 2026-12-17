@@ -1,4 +1,4 @@
-# backend/tests/policy_check.py
+# backend/tests/access_control/policy_check.py
 """
 Saving and deciding policies the way the backend does, with policies held in memory
 
@@ -28,7 +28,7 @@ from api.v0_1.endpoints import policies as endpoint  # noqa: E402
 from core.services.policies.casbin.CasbinPolicyManager import CasbinPolicyManager  # noqa: E402
 from core.services.policies.models import Policy  # noqa: E402
 
-MODEL = Path(__file__).resolve().parents[1] / "core" / "services" / "policies" / "casbin" / "model.conf"
+MODEL = Path(__file__).resolve().parents[2] / "core" / "services" / "policies" / "casbin" / "model.conf"
 ADMIN = {"realm_access": {"roles": ["admin"]}}
 USER, INSTANCE = uuid4(), uuid4()
 ACTIONS = ["read", "write", "delete"]

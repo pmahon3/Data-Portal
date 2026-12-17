@@ -1,4 +1,4 @@
-# backend/tests/test_policy_matcher.py
+# backend/tests/access_control/rules/test_policy_matcher.py
 """
 What a policy path covers
 
@@ -24,7 +24,7 @@ import itertools
 import pytest
 
 from core.services.policies.models import Policy
-from policy_check import INSTANCE, USER, allowed, manager
+from access_control.policy_check import INSTANCE, USER, allowed, manager
 
 
 POLICY_SHAPES = [

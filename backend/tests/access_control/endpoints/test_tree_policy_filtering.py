@@ -27,7 +27,7 @@ def rows(*items):
 def test_filter_once_per_tree_request(view, monkeypatch):
     user, instance = uuid4(), uuid4()
     manager = CasbinPolicyManager.__new__(CasbinPolicyManager)
-    model = Path(__file__).resolve().parents[1] / "core/services/policies/casbin/model.conf"
+    model = Path(__file__).resolve().parents[3] / "core/services/policies/casbin/model.conf"
     enforcer = manager.enforcer = casbin.Enforcer(str(model))
     enforcer.add_policy(str(user), str(instance), "bucket/data/visible", "read")
     enforcer.add_policy(str(user), str(instance), "bucket/visible", "read")

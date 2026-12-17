@@ -1,4 +1,4 @@
-# backend/tests/test_policy_paths.py
+# backend/tests/access_control/rules/test_policy_paths.py
 """
 Which policy paths can be saved
 
@@ -22,7 +22,7 @@ from casbin.model import Model
 from casbin.persist.adapter import load_policy_line
 
 from core.utils.policy_paths import grants
-from policy_check import MODEL, create, new_manager
+from access_control.policy_check import MODEL, create, new_manager
 
 
 SAVED = [

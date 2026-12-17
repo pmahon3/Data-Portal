@@ -1,4 +1,4 @@
-# backend/tests/test_folder_listing.py
+# backend/tests/access_control/endpoints/test_folder_listing.py
 """
 A folder listing never shows what the user may not see
 
@@ -22,7 +22,7 @@ from fastapi import HTTPException
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:1/test")  # read at import, never used
 
 from api.v0_1.endpoints import s3_endpoints as endpoint  # noqa: E402
-from policy_check import INSTANCE, USER, granted  # noqa: E402
+from access_control.policy_check import INSTANCE, USER, granted  # noqa: E402
 
 BUCKET = "study"
 GRANT = ("read", "study/patient-7/summary.csv")
