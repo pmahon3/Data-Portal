@@ -3,7 +3,6 @@ from uuid import UUID
 
 from casbin import Enforcer
 from casbin_pymongo_adapter import Adapter
-import casbin.util
 
 from core.db import get_mongo_database
 from core.services.policies.models import Policy, Agreement
@@ -226,7 +225,7 @@ class CasbinPolicyManager:
             
             # The rule model.conf applies in "navigate" mode
             if grants(p_obj, resource) or leads_to(resource, p_obj):
-                # Check which specific allowed actions match the p_act regex
+                # The actions the policy names: its own, or every one for "*"
                 for action in actions_to_check:
                     if action == p_act or p_act == '*':
                         allowed_actions.add(action)

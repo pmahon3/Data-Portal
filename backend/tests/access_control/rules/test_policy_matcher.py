@@ -252,3 +252,20 @@ def test_a_character_glob_gives_no_meaning_means_itself(character):
     assert allowed([policy], policy)
     assert not allowed([policy], "bucket/aXb.txt")
     assert not allowed([policy], "bucket/ab.txt")
+
+
+# A policy's action names one action, or every action with "*"; nothing else is special
+ACTIONS = [
+    pytest.param("read", "read", True, id="the action the policy names"),
+    pytest.param("read", "write", False, id="another action"),
+    pytest.param("*", "delete", True, id="a star is every action"),
+    pytest.param("rea", "read", False, id="the start of an action is not the action"),
+    pytest.param("read|write", "read", False, id="a bar means itself"),
+    pytest.param(".*", "read", False, id="a regular expression means itself"),
+    pytest.param("admin", "read", False, id="admin is its own action"),
+]
+
+
+@pytest.mark.parametrize("policy_action, action, expected", ACTIONS)
+def test_a_policy_grants_only_the_action_it_names(policy_action, action, expected):
+    assert allowed(["bucket/f/**"], "bucket/f/a.nii", action=action, policy_action=policy_action) is expected
