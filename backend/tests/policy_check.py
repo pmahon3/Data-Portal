@@ -139,6 +139,7 @@ def allowed(resources: list[str], request: str, mode: str = "operate", action: s
     policy_manager = manager(resources, policy_action)
     policy = Policy(user_uuid=USER, instance_uuid=INSTANCE, resource=request, action=action)
     by_navigate = policy_manager.validate_policy(policy, "navigate")
-    by_tree = action in policy_manager.get_allowed_actions(USER, INSTANCE, request, [action])
+    policies = policy_manager.get_request_policies(USER, INSTANCE)
+    by_tree = action in policy_manager.get_allowed_actions(policies, request, [action])
     assert by_navigate is by_tree, f"navigate says {by_navigate}, the file tree says {by_tree}"
     return policy_manager.validate_policy(policy, mode)

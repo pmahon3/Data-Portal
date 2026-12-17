@@ -205,25 +205,20 @@ class CasbinPolicyManager:
 
         return self.enforcer.enforce(user_uuid, instance_uuid, resource, action, mode)
 
+    def get_request_policies(self, user_uuid: UUID, instance_uuid: UUID) -> list[list[str]]:
+        """Select policies once for the current tree request."""
+        return self.enforcer.get_filtered_policy(0, str(user_uuid), str(instance_uuid))
+
     def get_allowed_actions(
         self,
-        user_uuid: UUID,
-        instance_uuid: UUID,
+        policies: list[list[str]],
         resource: str,
         actions_to_check: list[str] | None = None,
     ) -> list[str]:
-        """
-        Given this user and resource, return what actions they are allowed
-        """
+        """Return visible actions using policies scoped to the requesting user and instance."""
         if actions_to_check is None:
             actions_to_check = self._actions
-            
-        user_uuid_str = str(user_uuid)
-        instance_uuid_str = str(instance_uuid)
-        
-        # Get all policies for the user and instance
-        policies = self.enforcer.get_filtered_policy(0, user_uuid_str, instance_uuid_str)
-        
+
         allowed_actions = set()
         
         for p in policies:

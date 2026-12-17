@@ -91,7 +91,8 @@ async def dashboard_db(
     """
     # Resolve Identity and Context
     user_uuid = user_manager.get_user_uuid(token_payload["preferred_username"])
-    instance = instance_manager.get_instance_by_uuid(UUID(instance_uuid))
+    instance_uuid_obj = UUID(instance_uuid)
+    instance = instance_manager.get_instance_by_uuid(instance_uuid_obj)
     agent = instance.agent
 
     # Identify buckets associated with the instance agent
@@ -101,6 +102,7 @@ async def dashboard_db(
         logger.error(f"Failed to fetch allowed buckets: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to retrieve bucket information from storage. Please try again later.")
 
+    policies = policy_manager.get_request_policies(user_uuid, instance_uuid_obj)
     access_types = [access]
     assets: list[dict] = []
 
@@ -118,7 +120,7 @@ async def dashboard_db(
         root_res = resource_for_folder(root.bucket, root.full_path)
         
         # Determine user's base permissions for this root/bucket
-        root_allowed_access = policy_manager.get_allowed_actions(user_uuid, UUID(instance_uuid), root_res, access_types)
+        root_allowed_access = policy_manager.get_allowed_actions(policies, root_res, access_types)
         
         # Skip processing if user has no access to the root
         if not root_allowed_access:
@@ -175,7 +177,7 @@ async def dashboard_db(
                 continue
 
             res = resource_for_folder(f.bucket, f.full_path)
-            allowed_actions_for_folder = policy_manager.get_allowed_actions(user_uuid, UUID(instance_uuid), res, valid_accesses)
+            allowed_actions_for_folder = policy_manager.get_allowed_actions(policies, res, valid_accesses)
             
             for access_key in allowed_actions_for_folder:
                 # Add this folder to list of allowed folders
@@ -207,7 +209,7 @@ async def dashboard_db(
                 continue
 
             res = resource_for_key(file.bucket, file.key)
-            allowed_actions_for_file = policy_manager.get_allowed_actions(user_uuid, UUID(instance_uuid), res, valid_accesses)
+            allowed_actions_for_file = policy_manager.get_allowed_actions(policies, res, valid_accesses)
             
             for access_key in allowed_actions_for_file:
                 # Add this file to results
@@ -245,6 +247,7 @@ async def dashboard_children_db(
     except Exception as e:
         logger.error(f"Failed to fetch allowed buckets: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to retrieve bucket information from storage. Please try again later.")
+    policies = policy_manager.get_request_policies(user_uuid, instance_uuid_obj)
     access_types = [access]
     assets: list[dict] = []
 
@@ -263,8 +266,7 @@ async def dashboard_children_db(
         for root in roots:
             root_res = resource_for_folder(root.bucket, root.full_path)
             root_allowed_access = policy_manager.get_allowed_actions(
-                user_uuid,
-                instance_uuid_obj,
+                policies,
                 root_res,
                 access_types,
             )
@@ -292,8 +294,7 @@ async def dashboard_children_db(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Folder not found")
 
     parent_allowed_access = policy_manager.get_allowed_actions(
-        user_uuid,
-        instance_uuid_obj,
+        policies,
         resource_for_folder(parent.bucket, parent.full_path),
         access_types,
     )
@@ -323,8 +324,7 @@ async def dashboard_children_db(
     # Check permissions through casbin
     for folder in folders:
         folder_allowed_access = policy_manager.get_allowed_actions(
-            user_uuid,
-            instance_uuid_obj,
+            policies,
             resource_for_folder(folder.bucket, folder.full_path),
             access_types,
         )
@@ -337,8 +337,7 @@ async def dashboard_children_db(
 
     for file in files:
         file_allowed_access = policy_manager.get_allowed_actions(
-            user_uuid,
-            instance_uuid_obj,
+            policies,
             resource_for_key(file.bucket, file.key),
             access_types,
         )
