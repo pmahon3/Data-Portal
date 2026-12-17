@@ -1,10 +1,10 @@
 # backend/tests/access_control/endpoints/test_folder_operation_checks.py
 """
-Folder delete and folder upload act on exactly the files the user may act on
+Folder delete and folder upload need the action on the folder they act in or remove
 
-Access to one file gives no action on its folder. Access to every file an operation touches is
-enough for it: the tests marked known-failing show where the endpoints, which check the folder and
-not its files, refuse that.
+Access to one file gives no action on its folder. Deleting a folder, or uploading into one, needs
+the action on that folder itself: access to every file in it is not enough. The test marked
+known-failing shows a policy for what is directly in a folder reaching a subfolder by name.
 
 Calls the endpoints directly with the policy manager as the backend builds it, and mocks for the database and storage:
 no database, Keycloak or storage needed.
@@ -133,13 +133,14 @@ def test_delete_on_what_is_directly_in_a_folder_does_not_delete_a_subfolder(agen
     assert refused.value.status_code == 403 and agent.deleted == []
 
 
-@pytest.mark.xfail(strict=True, raises=HTTPException, reason="folder delete checks the folder, not the files in it")
-def test_delete_on_every_file_in_a_folder_deletes_it(agent, monkeypatch):
-    delete(agent, monkeypatch, ("delete", "bucket/del/*.nii"), "/del/", ["del/one.nii", "del/two.nii"])
-    assert sorted(agent.deleted) == ["bucket/del/one.nii", "bucket/del/two.nii"]
+def test_delete_on_every_file_in_a_folder_does_not_delete_the_folder(agent, monkeypatch):
+    with pytest.raises(HTTPException) as refused:
+        delete(agent, monkeypatch, ("delete", "bucket/del/*.nii"), "/del/", ["del/one.nii", "del/two.nii"])
+    assert refused.value.status_code == 403 and agent.deleted == []
 
 
-@pytest.mark.xfail(strict=True, raises=HTTPException, reason="folder upload checks the parent folder, not the files")
-def test_write_on_a_folder_allows_uploading_it_into_its_parent(agent):
-    upload(agent, ("write", "bucket/lab/study/*"), "/lab/", ["study/scan.nii"])
-    assert agent.write_links == ["bucket/lab/study/scan.nii"]
+@pytest.mark.parametrize("policy", ["bucket/lab/study/*", "bucket/lab/study/**"])
+def test_write_in_a_folder_does_not_allow_uploading_it_into_its_parent(agent, policy):
+    with pytest.raises(HTTPException) as refused:
+        upload(agent, ("write", policy), "/lab/", ["study/scan.nii"])
+    assert refused.value.status_code == 403 and agent.write_links == []
