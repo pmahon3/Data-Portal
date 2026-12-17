@@ -7,6 +7,7 @@ import casbin.util
 
 from core.db import get_mongo_database
 from core.services.policies.models import Policy, Agreement
+from core.utils.policy_paths import grants, leads_to
 
 
 class CasbinPolicyManager:
@@ -36,6 +37,9 @@ class CasbinPolicyManager:
 
         # Pass the adapter to the Enforcer so it owns policy persistence
         self.enforcer = Enforcer(os.environ['ENFORCER_MODEL'], adapter, enable_log=False)
+        # model.conf's matcher calls these: without them every check raises
+        self.enforcer.add_function("grants", grants)
+        self.enforcer.add_function("leads_to", leads_to)
         self.enforcer.enable_auto_save(True)
         self._actions = ['read', 'write', 'share']
 
@@ -187,9 +191,11 @@ class CasbinPolicyManager:
         self.enforcer.remove_filtered_policy(0, user_uuid.__str__())
         return True
 
-    def validate_policy(self, policy: Policy) -> bool:
+    def validate_policy(self, policy: Policy, mode: str = "operate") -> bool:
         """
         Validate user access based on the provided parameters.
+
+        :param mode: "operate" to act on the resource, "navigate" to show or open it (see model.conf).
         """
 
         user_uuid = policy.user_uuid.__str__()
@@ -197,7 +203,7 @@ class CasbinPolicyManager:
         resource = policy.resource
         action = policy.action
 
-        return self.enforcer.enforce(user_uuid, instance_uuid, resource, action)
+        return self.enforcer.enforce(user_uuid, instance_uuid, resource, action, mode)
 
     def get_allowed_actions(
         self,
@@ -223,8 +229,8 @@ class CasbinPolicyManager:
         for p in policies:
             p_sub, p_dom, p_obj, p_act = p[0], p[1], p[2], p[3]
             
-            # Pattern matching for resource: (regexMatch(r.obj, p.obj) || regexMatch(p.obj, r.obj + ".*"))
-            if casbin.util.regex_match(resource, p_obj) or casbin.util.regex_match(p_obj, resource + ".*"):
+            # The rule model.conf applies in "navigate" mode
+            if grants(p_obj, resource) or leads_to(resource, p_obj):
                 # Check which specific allowed actions match the p_act regex
                 for action in actions_to_check:
                     if casbin.util.regex_match(action, p_act):
