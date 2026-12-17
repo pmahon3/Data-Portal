@@ -228,7 +228,7 @@ class CasbinPolicyManager:
             if grants(p_obj, resource) or leads_to(resource, p_obj):
                 # Check which specific allowed actions match the p_act regex
                 for action in actions_to_check:
-                    if casbin.util.regex_match(action, p_act):
+                    if action == p_act or p_act == '*':
                         allowed_actions.add(action)
                         
         return list(allowed_actions)
