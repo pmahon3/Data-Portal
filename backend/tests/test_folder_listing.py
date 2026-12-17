@@ -6,7 +6,7 @@ A user who may read one file must not learn the names of the files beside it, or
 beside the ones that lead to it. The listing may be refused, or show only what the user may see:
 both pass.
 
-Calls the endpoint directly with the real Casbin model and stand-ins for the database: no database,
+Calls the endpoint directly with the policy manager as the backend builds it, and mocks for the database: no database,
 Keycloak or storage needed.
 
 Verifies: AC-1
@@ -14,21 +14,17 @@ Verifies: AC-1
 
 import asyncio
 import os
-from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
 
-import casbin
 import pytest
 from fastapi import HTTPException
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:1/test")  # read at import, never used
 
 from api.v0_1.endpoints import s3_endpoints as endpoint  # noqa: E402
-from core.utils.policy_paths import grants, leads_to  # noqa: E402
+from policy_check import INSTANCE, USER, granted  # noqa: E402
 
-MODEL = Path(__file__).resolve().parents[1] / "core" / "services" / "policies" / "casbin" / "model.conf"
-USER, INSTANCE, BUCKET = uuid4(), uuid4(), "study"
+BUCKET = "study"
 GRANT = ("read", "study/patient-7/summary.csv")
 
 # What the bucket holds: folder path -> (subfolders, files)
@@ -38,22 +34,7 @@ TREE = {
 }
 
 
-class PolicyManager:
-    """The real Casbin model, with the user's policies held in memory."""
-
-    def __init__(self, *policies):
-        self.enforcer = casbin.Enforcer(str(MODEL))
-        self.enforcer.add_function("grants", grants)
-        self.enforcer.add_function("leads_to", leads_to)
-        for action, resource in policies:
-            self.enforcer.add_policy(str(USER), str(INSTANCE), resource, action)
-
-    def validate_policy(self, policy, mode="operate"):
-        return self.enforcer.enforce(str(policy.user_uuid), str(policy.instance_uuid), policy.resource, policy.action,
-                                     mode)
-
-
-class Session:
+class MockSession:
     """Answers the endpoint's query for the folder by id."""
 
     def __init__(self, path):
@@ -63,7 +44,7 @@ class Session:
         return SimpleNamespace(scalar_one=lambda: self.folder)
 
 
-class Tree:
+class MockTreeService:
     """What each folder holds, from TREE."""
 
     def __init__(self, session):
@@ -78,14 +59,14 @@ class Tree:
 
 def listing(monkeypatch, path, grant=GRANT):
     """The folder paths and file keys a user with this grant is shown in `path`; none if refused."""
-    monkeypatch.setattr(endpoint, "TreeService", Tree)
-    users = SimpleNamespace(get_user_uuid=lambda name: USER)
-    instances = SimpleNamespace(get_instance_uuid=lambda name: INSTANCE,
-                                get_instance_by_uuid=lambda uuid: SimpleNamespace(agent=None))
+    monkeypatch.setattr(endpoint, "TreeService", MockTreeService)
+    mock_user_manager = SimpleNamespace(get_user_uuid=lambda name: USER)
+    mock_instance_manager = SimpleNamespace(get_instance_uuid=lambda name: INSTANCE,
+                                            get_instance_by_uuid=lambda uuid: SimpleNamespace(agent=None))
     query = SimpleNamespace(instance_name="qa", bucket=BUCKET)
     try:
-        shown = asyncio.run(endpoint.list_children(1, query, {"preferred_username": "alice"}, Session(path), users,
-                                                   PolicyManager(grant), instances))
+        shown = asyncio.run(endpoint.list_children(1, query, {"preferred_username": "alice"}, MockSession(path),
+                                                   mock_user_manager, granted(grant), mock_instance_manager))
     except HTTPException as error:
         assert error.status_code == 403
         return set(), set()

@@ -2,11 +2,11 @@
 """
 Saving and deciding policies the way the backend does, with policies held in memory
 
-A policy is saved through the create-policy endpoint with stand-in managers, so it goes through
+A policy is saved through the create-policy endpoint with mock managers, so it goes through
 whatever checks a new policy gets. Requests are then decided by the policy manager's own checks,
 validate_policy (storage routes, in either mode) and get_allowed_actions (the file tree), which must
 agree with validate_policy in "navigate" mode. The policy manager is built
-by its own constructor from model.conf, with a stand-in for the MongoDB policy store. No database,
+by its own constructor from model.conf, with a mock of the MongoDB policy store. No database,
 Keycloak or storage needed.
 """
 
@@ -34,7 +34,7 @@ USER, INSTANCE = uuid4(), uuid4()
 ACTIONS = ["read", "write", "delete"]
 
 
-class _Users:
+class MockUserManager:
     def get_user_uuid(self, username):
         return USER
 
@@ -42,7 +42,7 @@ class _Users:
         return {"uuid": user_uuid}
 
 
-class _Instances:
+class MockInstanceManager:
     def get_instance_uuid(self, name):
         return INSTANCE
 
@@ -50,7 +50,7 @@ class _Instances:
         return {"uuid": instance_uuid}
 
 
-class _Store:
+class MockPolicyStore:
     def __init__(self):
         self.saved = []
 
@@ -60,14 +60,14 @@ class _Store:
 
 def create(resource: str, action: str = "read") -> Policy | str:
     """Create a policy through the endpoint: the policy as saved, or the reason it was refused."""
-    async def no_roots():
+    async def mock_init_db_roots():
         pass
 
-    store, roots = _Store(), endpoint.init_db_roots
-    endpoint.init_db_roots = no_roots
+    store, roots = MockPolicyStore(), endpoint.init_db_roots
+    endpoint.init_db_roots = mock_init_db_roots
     try:
         request = AddPolicyRequest(username="alice", instance_name="qa", resource=resource, action=action)
-        asyncio.run(endpoint.create_policy(request, ADMIN, _Users(), None, store, _Instances()))
+        asyncio.run(endpoint.create_policy(request, ADMIN, MockUserManager(), None, store, MockInstanceManager()))
     except HTTPException as refused:
         assert refused.status_code == 400
         return str(refused.detail)
@@ -77,8 +77,8 @@ def create(resource: str, action: str = "read") -> Policy | str:
     return policy
 
 
-class _NoStore(persist.Adapter):
-    """Stands in for Casbin's MongoDB adapter: nothing stored to load, nothing saved."""
+class MockAdapter(persist.Adapter):
+    """Mocks Casbin's MongoDB adapter: nothing stored to load, nothing saved."""
 
     def __init__(self, **_):
         pass
@@ -93,11 +93,11 @@ class _NoStore(persist.Adapter):
 def new_manager() -> CasbinPolicyManager:
     """The policy manager as the application builds it, with policies held in memory."""
     manager_module = sys.modules[CasbinPolicyManager.__module__]
-    names = {"get_mongo_database": lambda: SimpleNamespace(client=None, name="test"), "Adapter": _NoStore}
+    names = {"get_mongo_database": lambda: SimpleNamespace(client=None, name="test"), "Adapter": MockAdapter}
     before = {name: getattr(manager_module, name) for name in names}
     model_before = os.environ.get("ENFORCER_MODEL")
-    for name, stand_in in names.items():
-        setattr(manager_module, name, stand_in)
+    for name, mock in names.items():
+        setattr(manager_module, name, mock)
     os.environ["ENFORCER_MODEL"] = str(MODEL)
     try:
         policy_manager = CasbinPolicyManager()

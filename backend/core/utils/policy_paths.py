@@ -25,6 +25,12 @@ from functools import lru_cache
 # which pycasbin doesn't allow, so matches() compiles with the flags these paths need.
 from wcmatch import glob
 
+# How many compiled patterns one process keeps (about 1.1 KB each, so about 18 MB at most). Each pattern policy
+# needs about 3 to 5: the pattern, and the shorter patterns leads_to() tries. Shared by every user, so it
+# should hold every pattern in use: a pattern dropped and needed again is recompiled, about 7 to 57 µs
+# against about 1.4 µs when kept.
+PATTERN_CACHE_SIZE = 16384
+
 
 class InvalidPolicyPathError(ValueError):
     """Raised when a policy path is not one that can be saved."""
@@ -111,7 +117,7 @@ def is_pattern(policy: str) -> bool:
     return not PATTERN_CHARACTERS.isdisjoint(policy)
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=PATTERN_CACHE_SIZE)
 def matches(pattern: str):
     """
     Return the compiled matcher for a pattern, compiled once per process: "**" is any number of

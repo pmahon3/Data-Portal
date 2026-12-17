@@ -6,7 +6,7 @@ Access to one file gives no action on its folder. Access to every file an operat
 enough for it: the tests marked known-failing show where the endpoints, which check the folder and
 not its files, refuse that.
 
-Calls the endpoints directly with the real Casbin model and stand-ins for the database and storage:
+Calls the endpoints directly with the policy manager as the backend builds it, and mocks for the database and storage:
 no database, Keycloak or storage needed.
 
 Verifies: AC-2
@@ -14,39 +14,20 @@ Verifies: AC-2
 
 import asyncio
 import os
-from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
 
-import casbin
 import pytest
 from fastapi import HTTPException
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:1/test")  # read at import, never used
 
 from api.v0_1.endpoints import s3_endpoints as endpoint  # noqa: E402
-from core.utils.policy_paths import grants, leads_to  # noqa: E402
+from policy_check import INSTANCE, USER, granted  # noqa: E402
 
-MODEL = Path(__file__).resolve().parents[1] / "core" / "services" / "policies" / "casbin" / "model.conf"
-USER, INSTANCE, BUCKET = uuid4(), uuid4(), "bucket"
-
-
-class PolicyManager:
-    """The real Casbin model, with the user's policies held in memory."""
-
-    def __init__(self, *policies):
-        self.enforcer = casbin.Enforcer(str(MODEL))
-        self.enforcer.add_function("grants", grants)
-        self.enforcer.add_function("leads_to", leads_to)
-        for action, resource in policies:
-            self.enforcer.add_policy(str(USER), str(INSTANCE), resource, action)
-
-    def validate_policy(self, policy, mode="operate"):
-        return self.enforcer.enforce(str(policy.user_uuid), str(policy.instance_uuid), policy.resource, policy.action,
-                                     mode)
+BUCKET = "bucket"
 
 
-class Agent:
+class MockAgent:
     s3_client = object()
 
     def __init__(self):
@@ -60,7 +41,7 @@ class Agent:
         return [f"https://storage/{resource}"], [resource]
 
 
-class Session:
+class MockSession:
     """Answers the endpoints' queries: the folder by id, then the files it already holds."""
 
     def __init__(self, folder_path, existing_keys=()):
@@ -75,7 +56,7 @@ class Session:
         return SimpleNamespace(scalar_one=lambda: rows[0], scalars=lambda: SimpleNamespace(all=lambda: rows))
 
 
-class Tree:
+class MockTreeService:
     def __init__(self, session):
         pass
 
@@ -86,7 +67,7 @@ class Tree:
         return SimpleNamespace(id=1)
 
 
-class Files:
+class MockFileService:
     def __init__(self, session):
         pass
 
@@ -96,22 +77,26 @@ class Files:
 
 @pytest.fixture
 def agent(monkeypatch):
-    monkeypatch.setattr(endpoint, "TreeService", Tree)
-    monkeypatch.setattr(endpoint, "FileService", Files)
-    return Agent()
+    monkeypatch.setattr(endpoint, "TreeService", MockTreeService)
+    monkeypatch.setattr(endpoint, "FileService", MockFileService)
+    return MockAgent()
 
 
 def managers(agent, policy):
     """The user, policy and instance managers the endpoints are given."""
-    return (SimpleNamespace(get_user_uuid=lambda name: USER), PolicyManager(policy),
-            SimpleNamespace(get_instance_uuid=lambda name: INSTANCE,
-                            get_instance_by_uuid=lambda uuid: SimpleNamespace(agent=agent)))
+    mock_user_manager = SimpleNamespace(get_user_uuid=lambda name: USER)
+    mock_instance_manager = SimpleNamespace(get_instance_uuid=lambda name: INSTANCE,
+                                            get_instance_by_uuid=lambda uuid: SimpleNamespace(agent=agent))
+    return mock_user_manager, granted(policy), mock_instance_manager
 
 
 def delete(agent, monkeypatch, policy, folder, keys):
     """Delete `folder`, which holds `keys`, as a user with this one policy."""
-    monkeypatch.setattr(endpoint, "list_keys_under_prefix", lambda s3, bucket, prefix: keys)
-    asyncio.run(endpoint.delete_folder(1, "qa", BUCKET, {"preferred_username": "alice"}, Session(folder),
+    def mock_list_keys_under_prefix(s3, bucket, prefix):
+        return keys
+
+    monkeypatch.setattr(endpoint, "list_keys_under_prefix", mock_list_keys_under_prefix)
+    asyncio.run(endpoint.delete_folder(1, "qa", BUCKET, {"preferred_username": "alice"}, MockSession(folder),
                                        *managers(agent, policy)))
 
 
@@ -119,7 +104,7 @@ def upload(agent, policy, parent, paths, existing_keys=()):
     """Upload `paths` into the folder `parent`, as a user with this one policy."""
     payload = endpoint.FolderUploadInitIn(instance_name="qa", bucket=BUCKET, parent_id=1, on_conflict="replace",
                                           files=[{"relative_path": path} for path in paths])
-    asyncio.run(endpoint.folder_upload_init(payload, {"preferred_username": "alice"}, Session(parent, existing_keys),
+    asyncio.run(endpoint.folder_upload_init(payload, {"preferred_username": "alice"}, MockSession(parent, existing_keys),
                                             *managers(agent, policy)))
 
 

@@ -100,13 +100,14 @@ def test_a_path_that_would_not_load_back_is_refused(path):
 def test_the_grant_made_with_a_new_instance_can_be_saved_and_covers_everything():
     from api.v0_1.endpoints import instances as endpoint
 
-    async def save_instance(config, session):
-        return uuid4()
+    class MockInstanceManager:
+        async def save_instance(self, config, session):
+            return uuid4()
 
     policy_manager = new_manager()
     config = SimpleNamespace(instance_name="qa", project_names=[], flavour="s3")
     creator = {"sub": str(uuid4()), "preferred_username": "alice"}
-    asyncio.run(endpoint.create_instance(config, creator, SimpleNamespace(save_instance=save_instance),
+    asyncio.run(endpoint.create_instance(config, creator, MockInstanceManager(),
                                          policy_manager, None, None))
     ((_user, _instance, path, action),) = policy_manager.enforcer.get_policy()
     assert action == "admin"
