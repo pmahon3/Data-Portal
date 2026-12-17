@@ -12,9 +12,15 @@ resource.
 | Resource | Bucket, folder, subtree pattern, or exact file path. |
 | Action | `read`, `write`, `delete`, or `admin`. |
 
-Resource formatting matters. A policy may use a pattern such as
-`/bucket/prefix/.*` or an exact object path. The backend and Casbin interpret the
-resource and decide whether a request is allowed.
+Resource paths are `bucket/path/file.txt` for one file, `bucket/folder/*` for what is directly in a
+folder, `bucket/folder/**` for a folder and everything in it at any depth, `**` for everything, or
+any other glob pattern: `bucket/folder/*.nii` for every `.nii` file directly in a folder,
+`bucket/folder/**/*.nii` at any depth, `study/sub-*/anat/*` for the same folder in every participant.
+`*` is any characters inside one name, hidden names included, never a `/`; `**` is any number of
+folders and is written as a whole part of the path. `?` is any one character and `[12]` one of those
+listed, in every path. The bucket is named in full. A path with a comma, an unmatched bracket, or an
+empty, `.` or `..` part is refused. A user can open only the folders that lead to something one of
+their policies covers.
 
 ## Page flow
 

@@ -136,17 +136,25 @@ def test_write_on_one_file_does_not_allow_replacing_others_by_folder_upload(agen
 
 
 def test_delete_on_a_folder_deletes_everything_in_it(agent, monkeypatch):
-    delete(agent, monkeypatch, ("delete", "bucket/del/.*"), "/del/", ["del/one.nii", "del/two.nii"])
+    delete(agent, monkeypatch, ("delete", "bucket/del/**"), "/del/", ["del/one.nii", "del/two.nii"])
     assert sorted(agent.deleted) == ["bucket/del/one.nii", "bucket/del/two.nii"]
+
+
+@pytest.mark.xfail(strict=True, reason="a pattern for the files in a folder also matches a subfolder by name, and "
+                   "deleting that subfolder deletes everything in it")
+def test_delete_on_what_is_directly_in_a_folder_does_not_delete_a_subfolder(agent, monkeypatch):
+    with pytest.raises(HTTPException) as refused:
+        delete(agent, monkeypatch, ("delete", "bucket/del/*"), "/del/sub/", ["del/sub/deep.nii"])
+    assert refused.value.status_code == 403 and agent.deleted == []
 
 
 @pytest.mark.xfail(strict=True, raises=HTTPException, reason="folder delete checks the folder, not the files in it")
 def test_delete_on_every_file_in_a_folder_deletes_it(agent, monkeypatch):
-    delete(agent, monkeypatch, ("delete", "bucket/del/.+"), "/del/", ["del/one.nii", "del/two.nii"])
+    delete(agent, monkeypatch, ("delete", "bucket/del/*.nii"), "/del/", ["del/one.nii", "del/two.nii"])
     assert sorted(agent.deleted) == ["bucket/del/one.nii", "bucket/del/two.nii"]
 
 
 @pytest.mark.xfail(strict=True, raises=HTTPException, reason="folder upload checks the parent folder, not the files")
 def test_write_on_a_folder_allows_uploading_it_into_its_parent(agent):
-    upload(agent, ("write", "bucket/lab/study/.*"), "/lab/", ["study/scan.nii"])
+    upload(agent, ("write", "bucket/lab/study/*"), "/lab/", ["study/scan.nii"])
     assert agent.write_links == ["bucket/lab/study/scan.nii"]

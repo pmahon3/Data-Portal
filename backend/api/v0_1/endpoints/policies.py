@@ -7,7 +7,6 @@ read-only endpoints require standard authentication.
 """
 
 import logging
-import re
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -21,6 +20,7 @@ from core.services.policies import CasbinPolicyManager
 from core.services.policies import Policy
 from core.services.projects import AbstractProjectManager
 from core.services.users import AbstractUserManager
+from core.utils.policy_paths import InvalidPolicyPathError, saved_policy_path
 from api.v0_1.common.models import (
     GetPolicyResponse, AddPolicyResponse, AddPolicyRequest,
     RemovePolicyRequest, RemovePolicyResponse
@@ -179,9 +179,10 @@ async def create_policy(
         HTTPException: 400 if policy creation fails
     """
     try:
-        re.compile(new_policy.resource)
-    except re.error:
-        raise HTTPException(status_code=400, detail="Invalid regular expression syntax.")
+        new_policy.resource = saved_policy_path(new_policy.resource)
+    except InvalidPolicyPathError as e:
+        logger.error(f"Invalid policy path {new_policy.resource!r} for user '{new_policy.username}': {e}")
+        raise HTTPException(status_code=400, detail=str(e))
 
     # Get user and instance UUIDs
     try:

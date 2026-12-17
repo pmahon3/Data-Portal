@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import casbin
+import pytest
 from fastapi import HTTPException
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:1/test")  # read at import, never used
@@ -75,8 +76,8 @@ class Tree:
                                  content_type=None) for i, name in enumerate(files)])
 
 
-def listing(monkeypatch, path):
-    """The folder paths and file keys a user with GRANT is shown in `path`; none if refused."""
+def listing(monkeypatch, path, grant=GRANT):
+    """The folder paths and file keys a user with this grant is shown in `path`; none if refused."""
     monkeypatch.setattr(endpoint, "TreeService", Tree)
     users = SimpleNamespace(get_user_uuid=lambda name: USER)
     instances = SimpleNamespace(get_instance_uuid=lambda name: INSTANCE,
@@ -84,7 +85,7 @@ def listing(monkeypatch, path):
     query = SimpleNamespace(instance_name="qa", bucket=BUCKET)
     try:
         shown = asyncio.run(endpoint.list_children(1, query, {"preferred_username": "alice"}, Session(path), users,
-                                                   PolicyManager(GRANT), instances))
+                                                   PolicyManager(grant), instances))
     except HTTPException as error:
         assert error.status_code == 403
         return set(), set()
@@ -99,3 +100,10 @@ def test_a_listing_shows_no_file_the_user_may_not_read(monkeypatch):
 def test_a_listing_above_a_file_shows_nothing_off_the_path_to_it(monkeypatch):
     folders, files = listing(monkeypatch, "/")
     assert folders <= {"/patient-7/"} and files == set()
+
+
+@pytest.mark.xfail(strict=True, reason="listing a folder asks whether the user may act on the folder, which a policy "
+                   "for the files directly in it does not allow, not whether they may browse it")
+def test_a_listing_shows_the_files_a_policy_for_the_folders_files_covers(monkeypatch):
+    folders, files = listing(monkeypatch, "/patient-7/", ("read", "study/patient-7/*"))
+    assert folders == set() and files == {"patient-7/summary.csv", "patient-7/identifiers.csv"}
